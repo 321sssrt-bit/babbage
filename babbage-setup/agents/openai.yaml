@@ -1,0 +1,5 @@
+interface:
+  display_name: "Babbage Setup"
+  short_description: "Configure or check routing and audit repository root docs"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Babbage Cleanup"
+  short_description: "Review cleanup candidates and choose a deletion batch"
+policy:
+  allow_implicit_invocation: false

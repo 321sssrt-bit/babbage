@@ -1,0 +1,71 @@
+# Local private overrides (never commit)
+*.local
+*.local.*
+local/
+.local/
+private/
+
+# Local state, ledgers & scratch space
+MEMORY.md
+state.json
+.babbage/
+scratch/
+tmp/
+.tmp/
+.screenshots/
+screenshots/
+
+# AI coding agents, harnesses & local worktrees
+.claude/
+.codex/
+.gemini/
+.t3/
+.agents/
+.cursor/
+.cursorrules
+.windsurf/
+.opencode/
+.aider*
+.worktrees/
+worktrees/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# OS metadata
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+Desktop.ini
+*~
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*.swn
+*.sublime-*
+
+# Tooling, test & runtime caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+node_modules/
+.pnpm-store/
+.cache/
+*.log
+*.bak
+*.orig
+*.rej

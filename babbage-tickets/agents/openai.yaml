@@ -1,0 +1,5 @@
+interface:
+  display_name: "Babbage Tickets"
+  short_description: "Draft and publish GitHub Tickets for Tower dispatch"
+policy:
+  allow_implicit_invocation: false

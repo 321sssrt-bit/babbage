@@ -1,0 +1,3 @@
+interface:
+  display_name: "Babbage"
+  short_description: "Select Tickets, dispatch Trains, and verify PR release"

@@ -1,0 +1,13 @@
+mattpocock/skills @ 3a05171 (plugin 1.3.2), skills/engineering/codebase-design, MIT.
+Copied verbatim except for the steps below. To update, replace this directory's contents with the upstream
+directory, keep LICENSE and this SOURCE file, update the commit above, then redo these steps:
+1. Rename SKILL.md to REFERENCE.md.
+2. Delete the whole YAML frontmatter so REFERENCE.md starts with its `# ` heading.
+3. Point every link to SKILL.md in this directory at REFERENCE.md.
+4. Restrict design-exploration subagents so upstream syncs do not reintroduce unconditional spawning: in
+   DESIGN-IT-TWICE.md, remove unconditional parallel-subagent wording from the intro and Step 1, and make Step 2 the
+   single source forbidding design-exploration subagents (scoped to design exploration only, without affecting regular
+   review or other authorized dispatches) unless explicitly authorized by the Dispatch Brief, capping parallel spawns
+   at the authorized count and evaluating unauthorized or excess options serially in the current context; in
+   REFERENCE.md, update the DESIGN-IT-TWICE.md bullet under `## Going deeper` to match (serial by default, parallel
+   only as authorized in DESIGN-IT-TWICE.md).

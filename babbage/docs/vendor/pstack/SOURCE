@@ -1,0 +1,6 @@
+cursor/plugins @ 0b46ec3 (pstack 0.15.46), pstack/skills/principle-boundary-discipline, MIT.
+Copied verbatim except for the steps below. To update, replace principle-boundary-discipline/ with the upstream
+directory, update the commit above, then redo these steps in principle-boundary-discipline/:
+1. Rename SKILL.md to REFERENCE.md.
+2. Delete the whole YAML frontmatter so REFERENCE.md starts with its `# ` heading.
+3. Point every link to SKILL.md in that directory at REFERENCE.md.

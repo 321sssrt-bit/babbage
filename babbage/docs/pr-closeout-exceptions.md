@@ -1,0 +1,93 @@
+# Closeout Exceptions: Supersede, De-bundle, Split-Ticket Overrule and Diff Evidence
+
+On-demand reference for [Train Closeout](pr-closeout.md) covering Ticket Supersede, silent Co-dispatch De-bundle,
+Split-Ticket Overrule and large-diff evidence delegation for adjudication. For regular closeout checks, release and
+environment cleanup, return to [Train Closeout](pr-closeout.md); for PR budget limits and exceptions, see
+[PR Budget](pr-budget.md).
+
+## Supersede
+
+Never edit a published Ticket body; clarify via `comment_on_issue` (after [Outbound Check](outbound.md)).
+After its PR merges, open a follow-up instead. Within an
+authorized batch and GitHub write scope, Tower may directly execute a **pure-engineering Supersede** when a published
+Ticket needs replacement solely due to rough drafting or bundled engineering slices without changing acceptance intent,
+product scope, visuals, architecture, public interfaces or sources of truth. Ordinary Ticket creation, retrospective
+proposals, and any Supersede changing acceptance intent, product scope, visuals, architecture, public interfaces or
+sources of truth still require explicit user approval. Once authorized (or approved), freeze affected Trains, then
+disable auto-merge on and dequeue their PRs via GitHub CLI/API. Until the original closes, hold dispatch and release
+of related Tickets.
+
+1. Publish successors following [Tickets Reference](tickets-reference.md) (after [Outbound Check](outbound.md)), each
+   with its outcome's blockers, dependents, parent and Integration Branch base, linked both ways with the original via
+   `comment_on_issue`.
+2. Read back native relationships and links, then close the original last as not planned via `set_issue_state` (using
+   the `states` entry from `read_issue` whose `closeReason` is `not-planned`). On partial failure, keep the original
+   open, read back and resume; carry any unfinished Supersede steps across [Tower Handover](handover.md) in
+   `Pending Work`.
+3. Recheck Track, base, allowed files and collisions. Send each continuing Train its successor's Brief, record it on
+   the In-Flight Board and `link_issue` it to that thread. The Train narrows its work to that outcome, relinks the PR
+   via `pull_request_update` and restarts at R1 against its acceptance criteria. Dispatch other successors separately.
+
+## De-bundle
+
+Single source for silently **De-bundling** an authorized
+[Controlled Co-dispatch](dispatch-reference.md#controlled-co-dispatch) Train (`#A` + `#B`) without interrupting the
+user for pure-engineering recovery:
+
+- **Triggers.** Trigger De-bundle whenever: (1) either member Ticket hits an acceptance conflict, needs
+  [Supersede](#supersede) or freezes at R2; (2) the joint diff exceeds `1000` lines (`OVER_1000_MUST_SPLIT` or
+  `OVER_1000_NECESSITY_CHECK`) or hits `501–1000` (`WARN_500_SPLIT_CHECK`) without passing `standard-dual`
+  discretionary release under [PR Budget](pr-budget.md); or (3) during visual review, the user approves releasing
+  `#A` first while withdrawing `#B`.
+- **Silent execution.** Pure-engineering De-bundle (triggers 1–2 without changing acceptance intent, product scope,
+  visuals, architecture, public interfaces or sources of truth) runs silently without pausing for user approval. Only
+  escalate if the withdrawn Ticket `#B` itself requires a user ruling or non-engineering Supersede.
+- **Procedure.**
+  1. Freeze the joint Train; if a joint PR already exists, disable auto-merge on it and dequeue it from any merge queue
+     via GitHub CLI/API, and clear its CI watch and recheck timer (`unwatch_pull_request`, `delete_scheduled_task`).
+  2. Retain the healthy Ticket `#A` on the current Train. Withdraw `#B`: return valid `#B` to the candidate pool
+     serialized behind `#A`, or route `#B` through [Supersede](#supersede) / user escalation as required.
+  3. Send the current Train a validated single-Ticket replacement Brief for `#A` (switching `Tickets:` +
+     `Joint Delivery:` back to `Ticket:` for `#A` and narrowing `Allowed Files:` to `#A`), and update `link_issue` /
+     `unlink_issue` so the thread links only `#A`. Require the Train to **completely strip every code, test and doc
+     change belonging to `#B`** — never merely remove `Closes #B` or `Refs #B` while sneaking `#B`'s changes into
+     `#A`'s PR.
+  4. **Restart Review at R1** against `#A` and its single-Ticket PR budget. If a joint PR already exists, relink its
+     title, body and Ticket link to single-Ticket `#A` via `pull_request_update` (or close it via `pull_request_update`
+     and open a replacement via `pull_request_create`) after [Outbound Check](outbound.md) and verify exact
+     single-Ticket link readback before release; if no PR exists yet (for example, an R2 freeze or pre-PR `> 1000`-line
+     block), strip `#B` locally and open the single-Ticket PR only after the fresh pass.
+  5. Update the In-Flight Board (and `Pending Work` across [Tower Handover](handover.md) while mid-flight) with the
+     De-bundle progress, `#A`'s narrowed scope and `#B`'s disposition (`requeued behind #A`, `superseded` or
+     `escalated`) so `#B` is neither dropped nor dispatched concurrently with `#A`.
+
+## Split-Ticket Overrule
+
+After mandatory Ticket and `git diff` inspection under [Adjudication](pr-closeout.md#adjudication), Tower may directly
+overrule a Reviewer's split-Ticket `[Blocking]` finding if the diff is a single cohesive engineering closure, splitting
+carries real cost, or explicit user single-delivery authorization already covers both disputed outcomes.
+
+- Preserve the Reviewer's original report verbatim. Record the reviewed SHA, concrete `head:path:line` evidence, the
+  overruled finding ID and its deducted points in the adjudication record / In-Flight Board.
+- Recompute only the deduction(s) and blocker cap (`≤ 6` / `≤ 4`) caused by that overruled finding; all other findings,
+  PR budget `SCORE_CAP` and the per-route `≥ 7/10` release threshold remain in force.
+- Notify the Train via `t3_thread_send` (`mode: "queue"`) with the ruling so it resumes and carries the preserved
+  original report and recomputed score into closeout.
+
+## Large-Diff Evidence
+
+When a diff to verify under [Adjudication](pr-closeout.md#adjudication) exceeds roughly 300 lines, Tower may
+delegate read-only fact extraction instead of reading the full diff inline.
+
+- **Dispatch.** Use local `delegate_task` with the `Deep Exploration` or `Sharded Exploration` slot under
+  [Routing Rules](routing.md), pass a `title` under [Thread Titles](thread-titles.md), and start the
+  prompt with `Role instruction: Read <skill-dir>/docs/roles/explorer.md first.` and the `Skill dir:` line.
+  Supply the repository or worktree path, commit range, target questions and required citation format.
+- **Read-only fact extraction only.** The subagent must inspect the actual `git diff` and needed context directly
+  rather than repeating Train summaries or unverified citations, and return factual `file:line` evidence matching
+  [Adjudication](pr-closeout.md#adjudication). It never approves, releases, authorizes fixes or overrules review
+  findings.
+- **Tower retains authority and boundaries.** Tower reviews the extracted evidence, inspects source lines directly
+  when anything is disputed or unclear, records the cited locations and makes the final ruling. Delegating evidence
+  extraction does not relax the 50-line `Tower Closeout Approval` cap, single original-route `R2-closeout`,
+  budget-waiver prohibition or user-escalation boundaries in [Adjudication](pr-closeout.md#adjudication).

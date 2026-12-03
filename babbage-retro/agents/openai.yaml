@@ -1,0 +1,5 @@
+interface:
+  display_name: "Babbage Retro"
+  short_description: "Review model efficiency and draft workflow improvements"
+policy:
+  allow_implicit_invocation: false
