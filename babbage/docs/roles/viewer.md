@@ -64,8 +64,9 @@ window size, which headless browsers may clamp or shrink while the PNG size stil
    or prior signed-off baseline), the caller must dispatch `Viewer: Baseline Screenshot` with `isolation: "worktree"`
    (otherwise capture in the shared worktree before editing). Only fetch and check out the specified revision inside
    an isolated worktree or PR takeover worktree (for a takeover, you may fetch the PR head by number) so the
-   caller's working tree is never mutated. Verify that `git rev-parse HEAD` equals the target SHA before capturing;
-   in a shared worktree, stop and report any mismatch instead of switching commits or capturing current `HEAD`.
+   caller's working tree is never mutated. Before capturing, verify that `git rev-parse HEAD` equals the target SHA
+   and that `git status --porcelain --untracked-files=all` succeeds with empty output in the capture worktree.
+   Stop and report any mismatch, unexpected uncommitted changes or verification error.
 2. Save images in separate durable output directories outside the worktree. Use `mktemp -d` if none were provided.
    - **Web captures.** Check the isolated port before starting the server. Use only the supplied alternatives if it is
      occupied, and stop and report if all candidates are occupied. Clear proxy environment variables that interfere

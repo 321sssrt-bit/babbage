@@ -44,6 +44,9 @@ Screenshots (Visual Track / visible change):
   and score verbatim, and record Tower's overruled finding ID, restored deduction(s) and recomputed score alongside
   it. For each route's R1 findings, tally each ID once as `unique accepted` (accepted from that route alone),
   `overlapping accepted` (accepted and raised by both routes), or `rejected`.
+- **Delegate recovery.** When used, include failed attempt IDs and reasons, applied
+  [Brief Amendment](coder-exceptions.md#single-slot-brief-amendment) IDs, and the effective route and input SHA
+  in the internal Evidence. Attribute review scores to the model that delivered each usable review.
 - **Rejection List.** List each rejected ID from [Review](coder.md#2-review) (plus any overruled split-Ticket finding
   ID with Tower's ruling, and any finding still open after R2), its finding and the reason.
 - **Optional structured output.** When the turn carries an `outputSchema`, follow

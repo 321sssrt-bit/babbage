@@ -178,10 +178,12 @@ for alias_doc in [*sorted((console_root / "docs/roles").glob("*.md")), *console_
     for line_no, line in enumerate(alias_doc.read_text(encoding="utf-8").splitlines(), 1):
         for m in REMOVED_ALIAS_RE.finditer(line):
             errors.append(f"{alias_doc.relative_to(root)}:{line_no}: removed alias `{m[0]}` (use the English field name)")
-# Trains take subagent models only from the Dispatch Brief, so no role file may point at a routing table or its rules.
+# Trains take routes from the Brief. Coder may read the provider incident procedure only.
 ROUTING_REF_RE = re.compile(r"(?i)\b(?:babbage|routing(?:\.local|\.example)?\.md|routing\s+(?:rules|table)|local\s+(?:routing\s+)?table)\b")
 for role_doc in sorted((console_root / "docs/roles").glob("*.md")):
     role_text = role_doc.read_text(encoding="utf-8")
+    if role_doc.name == "coder-exceptions.md":
+        role_text = role_text.replace("(../routing.md#runtime-provider-failure)", "()")
     for m in ROUTING_REF_RE.finditer(role_text):
         line_no = role_text.count("\n", 0, m.start()) + 1
         errors.append(f"{role_doc.relative_to(root)}:{line_no}: references routing table `{' '.join(m[0].split())}` (use the Dispatch Brief)")
@@ -536,15 +538,17 @@ else:
         table.parent.mkdir(parents=True)
         table.write_text(
             "| Slot | Instance ID | Model ID | Effort | Extra Options | Model Family |\n|---|---|---|---|---|---|\n"
-            "| Code: Backend | `acme-relay` | `acme-gw/pool-a/model-x-2` | `xhigh` | `{}` | `model-x` |\n"
+            "| Pool: Code: Backend | `acme-relay` | `acme-gw/pool-a/model-x-2` | `xhigh` | `{}` | `model-x` |\n"
+            "| Pool: Code: Backend | `acme-other` | `acme-gw/pool-a/model-x-2` | `xhigh` | `{}` | `model-x` |\n"
             "| Hygiene | `hyg-relay` | `hyg-gw/pool-h/model-h-1` | `high` | `{}` | `model-h` |\n"
             "| Review Primary 1 | `codex` | `gpt-5-codex` | `high` | `{}` | `gpt-5` |\n"
             "| Gate Runner | `qa` | `/model-y` | `high` | `{}` | `model-y` |\n| Review Fallback | — | — | — | — | — |\n",
             encoding="utf-8",
         )
         _outbound(
-            "routing instance", "Route via acme-relay.\nAsk qa.\nLegacy hyg-relay.\n", True,
-            ("routing-instance:1:", "routing-instance:2:", "routing-instance:3:"), ("acme-relay", "qa", "hyg-relay"),
+            "routing instance", "Route via acme-relay.\nAlternate acme-other.\nAsk qa.\nLegacy hyg-relay.\n", True,
+            ("routing-instance:1:", "routing-instance:2:", "routing-instance:3:", "routing-instance:4:"),
+            ("acme-relay", "acme-other", "qa", "hyg-relay"),
         )
         _outbound(
             "routing channel", "Model acme-gw/pool-a/model-x-2\nOld hyg-gw/pool-h/model-h-1\n", True,
@@ -667,10 +671,10 @@ elif not os.access(brief_script, os.X_OK):
 else:
     with tempfile.TemporaryDirectory() as td:
         b_sample = pathlib.Path(td) / "brief.md"
-        def _brief(label: str, text: str, exp_rc: int, tokens: tuple[str, ...] = (), forbid: tuple[str, ...] = ()) -> None:
+        def _brief(label: str, text: str, exp_rc: int, tokens: tuple[str, ...] = (), forbid: tuple[str, ...] = (), flags: tuple[str, ...] = ()) -> None:
             raw_in = text.encode("utf-8")
             b_sample.write_bytes(raw_in)
-            by_file, by_stdin = (subprocess.run([str(brief_script), *a], input=s, capture_output=True) for a, s in (((str(b_sample),), b""), ((), raw_in)))
+            by_file, by_stdin = (subprocess.run([str(brief_script), *flags, *a], input=s, capture_output=True) for a, s in (((str(b_sample),), b""), ((), raw_in)))
             f_out, f_err = by_file.stdout.decode("utf-8"), by_file.stderr.decode("utf-8")
             s_out, s_err = by_stdin.stdout.decode("utf-8"), by_stdin.stderr.decode("utf-8")
             out = f_out + f_err + s_err
@@ -725,7 +729,11 @@ else:
         # Compliant samples
         _brief("code-backend", _code_brief(), 0, ("PASS (code,",), ("WARN:",))
         _brief("code-exclusions", _code_brief(scope="- Allowed Files: src/a.py\n- Exclusions: src/b.py\n- Required Reads: none"), 0, ("PASS (code,",), ("WARN:",))
-        _brief("code-visual-capture", _code_brief(heading="# [Visual] #96 | Update card", scope="- Allowed Files: src/card.tsx\n- Required Reads: none\n- Capture Evidence: /dashboard desktop 1920x1080 @1x", models=_M_DUAL + _M_VIEW), 0, ("PASS (code,",), ("WARN:",))
+        _brief("code-visual-capture", _code_brief(heading="# [Visual] #170 | Update card", scope="- Allowed Files: src/card.tsx\n- Required Reads: none\n- Capture Evidence: /dashboard desktop 1920x1080 @1x", models=_M_DUAL + _M_VIEW), 0, ("PASS (code,",), ("WARN:",))
+        custom_visual = "# [Showcase] #170 | Update card"
+        _brief("custom-visual", _code_brief(heading=custom_visual, models=_M_DUAL + _M_VIEW + ", runtimeMode=`full-access`"), 0, ("PASS (code,",), flags=("--visual",))
+        _brief("custom-visual-missing-viewers", _code_brief(heading=custom_visual), 1,
+               ("Viewer: Baseline Screenshot", "Viewer: Visual Review", "FAIL:"), flags=("--visual",))
         _brief("code-degraded-single", _code_brief(models=_M_DEGRADED), 0, ("PASS (code,",), ("WARN:",))
         def _co_brief(
             heading: str = "# 【后端】#170+#171 | Joint update",
@@ -788,6 +796,15 @@ else:
             ("cross-variant-ro-list", _ro_brief("- Allowed Files: src/"), ("cross-variant item '- Allowed Files:' forbidden in '## Questions'", "FAIL:")),
             ("cross-variant-sweeper", _sweep_brief("  - dead-code | a.py | L1\n    verifier: gpt-5-codex, refs: 0").replace("- Final Gate:", "- Iteration Check: x\n- Final Gate:"), ("cross-variant item '- Iteration Check:'", "FAIL:")),
             ("degraded-with-review-b", _code_brief(models=_M_DUAL.replace("standard-dual", "degraded-single")), ("'- Review B:' is forbidden", "FAIL:")),
+            ("route-placeholder", _code_brief(models=_M_DUAL.replace("providerInstanceId=`claudeAgent`, model=`claude-opus-4`, options=`{}`", "TBD")), ("invalid route for '- Review A:'", "FAIL:")),
+            ("route-placeholder-field", _code_brief(models=_M_DUAL.replace("model=`claude-opus-4`", "model=`tbd`")), ("placeholder in route for '- Review A:'", "FAIL:")),
+            ("identical-review-routes", _code_brief(models=_M_DUAL.replace(
+                'providerInstanceId=`claudeAgent`, model=`claude-opus-4`, options=`{}`',
+                'providerInstanceId=`codex`, model=`gpt-5-codex`, options=`{"reasoningEffort":"high"}`',
+            )), ("same providerInstanceId and model", "FAIL:")),
+            ("invalid-route-options", _code_brief(models=_M_DUAL.removesuffix("`{}`") + "`{invalid}`"), ("invalid JSON object in options for '- Gate Runner:'", "FAIL:")),
+            ("single-ticket-mismatch", _code_brief(heading="# [Backend] #171 | Wrong Ticket number"), ("heading Ticket #171 must match 'Ticket:' Issue #170", "FAIL:")),
+            ("single-ticket-not-url", _code_brief().replace("Ticket: https://github.com/org/repo/issues/170", "Ticket: undecided"), ("invalid Issue URL 'undecided' in 'Ticket:'", "FAIL:")),
             ("hygiene-rejected", _code_brief(models=_M_DUAL + "\n- Hygiene: providerInstanceId=`codex`, model=`gpt-5-codex`, options=`{}`"), ("unexpected item '- Hygiene:'", "FAIL:")),
             ("continued-review-mode", _code_brief(models=_M_DEGRADED.replace("degraded-single", "\n  standard-dual")), ("missing: required item '- Review B:'", "FAIL:")),
             ("split-placeholder-mode", _code_brief(models=_M_DUAL.replace("standard-dual", "<standard-dual\n  or degraded-single>")), ("invalid 'Review Mode:' value", "FAIL:")),
@@ -1660,6 +1677,7 @@ EXPECTED_ROUTING_SLOTS = (
 COMPAT_ROUTING_SLOTS = frozenset({"Hygiene"})
 OPTIONAL_ROUTING_SLOTS = frozenset({"Runner"})
 OPTIONAL_SLOT_PREFIX = "Code: "
+POOL_SLOT_PREFIX = "Pool: "
 
 GEN_BUCKET_PATTERNS = (
     (re.compile(r"(?:^|/)(gpt-\d+(?:\.\d+)?)(?:[-.]|$)", re.I), lambda m: m.group(1).lower()),
@@ -1680,7 +1698,7 @@ def infer_generation_bucket(model_id: str) -> str | None:
 
 def check_full_routing_table(rel_path: str, content: str) -> None:
     content = re.sub(r"(?ms)^```.*?^```[^\n]*", lambda match: "\n" * match[0].count("\n"), content)
-    rows = []
+    rows: dict[str, list[tuple[bool, str, str, str]]] = {}
     headers = []
     malformed = []
     for line_no, cols in routing_table_rows(content):
@@ -1689,22 +1707,22 @@ def check_full_routing_table(rel_path: str, content: str) -> None:
         elif cols == ROUTING_HEADER:
             headers.append(cols)
         elif not is_table_separator(cols):
-            rows.append(tuple(cols[i].strip("`").strip() for i in (0, 2, 5)))
+            slot, instance, model_id, family = (cols[i].strip("`").strip() for i in (0, 1, 2, 5))
+            pooled = slot.startswith(POOL_SLOT_PREFIX)
+            rows.setdefault(slot.removeprefix(POOL_SLOT_PREFIX), []).append((pooled, instance, model_id, family))
 
-    slots = [row[0] for row in rows]
     if malformed:
         errors.append(f"{rel_path}: expected six columns on routing table line(s) {malformed}")
         return
     if headers != [ROUTING_HEADER]:
         errors.append(f"{rel_path}: expected one routing table header: {' | '.join(ROUTING_HEADER)}")
         return
-    counts = {slot: slots.count(slot) for slot in EXPECTED_ROUTING_SLOTS}
-    missing = [slot for slot, c in counts.items() if c == 0]
-    dups = sorted({slot for slot in slots if slots.count(slot) > 1})
+    missing = [slot for slot in EXPECTED_ROUTING_SLOTS if slot not in rows]
+    dups = sorted(slot for slot, members in rows.items() if len(members) > 1 and not all(row[0] for row in members))
     extra = [
         slot
-        for slot in slots
-        if slot not in counts
+        for slot in rows
+        if slot not in EXPECTED_ROUTING_SLOTS
         and slot not in COMPAT_ROUTING_SLOTS
         and slot not in OPTIONAL_ROUTING_SLOTS
         and not (slot.startswith(OPTIONAL_SLOT_PREFIX) and slot[len(OPTIONAL_SLOT_PREFIX):].strip())
@@ -1731,7 +1749,18 @@ def check_full_routing_table(rel_path: str, content: str) -> None:
     bucket_to_families: dict[str, set[str]] = {}
     tail_to_families: dict[str, set[str]] = {}
     slot_to_family: dict[str, str] = {}
-    for slot, model_id, fam in rows:
+    placeholders = {"", "—", "-"}
+    for slot, members in rows.items():
+        pooled, _, model_id, fam = members[0]
+        if pooled:
+            instances = {instance for _, instance, _, _ in members}
+            models_and_families = {(model, family) for _, _, model, family in members}
+            if slot in COMPAT_ROUTING_SLOTS or (is_degraded and slot == "Review Fallback"):
+                errors.append(f"{rel_path}: inactive slot '{slot}' cannot be pooled")
+            elif len(members) < 2 or len(instances) != len(members) or instances & placeholders:
+                errors.append(f"{rel_path}: pool '{slot}' needs at least two distinct non-empty Instance IDs")
+            elif len(models_and_families) != 1 or model_id in placeholders or fam in placeholders:
+                errors.append(f"{rel_path}: pool '{slot}' must share one exact Model ID and Model Family")
         if not fam or fam in {"—", "-"}:
             if is_degraded and slot == "Review Fallback":
                 continue
@@ -1753,7 +1782,7 @@ def check_full_routing_table(rel_path: str, content: str) -> None:
     rev_pool = {slot_to_family[s] for s in applicable_slots if s in slot_to_family}
     if is_degraded and len(rev_pool) != 2:
         errors.append(f"{rel_path}: degraded-single requires primary reviewers from two Model Families")
-    writer_slots = [s for s in slots if s.startswith(OPTIONAL_SLOT_PREFIX)]
+    writer_slots = [s for s in rows if s.startswith(OPTIONAL_SLOT_PREFIX)]
     for ws in writer_slots:
         wfam = slot_to_family.get(ws, "")
         if not wfam:
@@ -1791,8 +1820,30 @@ def _make_valid_table(
 _custom_slot = "| Code: Rendering | inst | gpt-5-codex | high | {} | gpt-5 |\n"
 _hygiene_slot = "| Hygiene | inst | deepseek-chat | high | {} | deepseek-v3 |\n"
 _runner_slot = "| Runner | inst | gpt-5-codex | high | {} | gpt-5 |\n"
+
+def _with_pool(table: str, slot: str) -> str:
+    row = next(line for line in table.splitlines(keepends=True) if line.startswith(f"| {slot} |"))
+    member = row.replace(f"| {slot} |", f"| Pool: {slot} |", 1)
+    return table.replace(row, member + member.replace("| inst |", "| other-inst |", 1), 1)
+
+_backend_pool = _with_pool(_make_valid_table(), "Code: Backend")
+_fallback_pool = _with_pool(_make_valid_table(), "Review Fallback")
+_pool_member = "| Pool: Code: Backend | other-inst | gpt-5-codex | high | {} | gpt-5 |\n"
 for _table_txt, _should_pass in (
     (_make_valid_table(), True),
+    (_backend_pool, True),
+    (_with_pool(_make_valid_table(_runner_slot), "Runner"), True),
+    (_backend_pool.replace(_pool_member, ""), False),
+    (_backend_pool.replace(_pool_member, _pool_member.replace("Pool: ", "")), False),
+    (_backend_pool.replace(_pool_member, _pool_member.replace("other-inst", "inst")), False),
+    (_backend_pool.replace(_pool_member, _pool_member.replace("other-inst", "—")), False),
+    (_backend_pool.replace(_pool_member, _pool_member.replace("gpt-5-codex", "gpt-5-pro")), False),
+    (_backend_pool.replace(_pool_member, _pool_member.replace("gpt-5 |", "other-family |")), False),
+    (_with_pool(_make_valid_table(_hygiene_slot), "Hygiene"), False),
+    (_fallback_pool, True),
+    (_fallback_pool.replace("Review Mode: standard-dual", "Review Mode: degraded-single"), False),
+    (_with_pool(_make_valid_table(override={"Review Fallback": ("gemini-2.5-pro", "gemini-2.5")}), "Review Fallback"),
+     False),
     (_make_valid_table(mode="degraded-single", override={"Review Fallback": ("—", "—")}), True),
     (_make_valid_table(_custom_slot), True),
     (_make_valid_table(_hygiene_slot), True),
@@ -2007,7 +2058,7 @@ if handover_path.is_file():
 # the `title` parameter and link there; prose such as "Ticket title" does not count.
 THREAD_TITLE_SITES = (
     ("babbage/SKILL.md", "for Tower's direct subagents"),
-    ("babbage/SKILL.md", "Pass `modelSelection`"),
+    ("babbage/docs/dispatch-reference.md", "Pass `modelSelection`"),
     ("babbage/docs/roles/coder.md", "Use local `delegate_task` calls"),
     ("babbage/docs/roles/common-discipline.md", "Subagents started with `delegate_task`"),
     ("babbage/docs/handover.md", "Use local `t3_thread_launch`"),
@@ -2426,8 +2477,12 @@ for label, rel, sec_re, tok in (
 ROOT_DOC_SEC_CHECKS = (
     (
         "babbage/SKILL.md",
-        r"(?ms)\*\*Preflight before first dispatch\*\*.*?(?=^## |\Z)",
-        (r"`AGENTS\.md`", r"`CONTRIBUTING\.md`", r"`120000`", r"`docs/agents/issue-tracker\.md`", r"\(docs/dispatch-reference\.md#preflight-edge-cases\)"),
+        r"(?ms)\*\*Cold start\.\*\*.*?(?=^## |\Z)",
+        (
+            r"Open references when their branch applies", r"\(docs/handover\.md#4-incoming-tower\)",
+            r"new batch[^.]*\(docs/dispatch-reference\.md#local-skill-baseline\)",
+            r"`AGENTS\.md`", r"`CONTRIBUTING\.md`", r"\(docs/dispatch-reference\.md#preflight-edge-cases\)",
+        ),
         (r"(?i)\ball three\b",),
     ),
     (
@@ -2947,10 +3002,23 @@ HANDOVER_CONTRACT_CHECKS = (
         r"(?i)shrink-only `Drain Set`[^:]*: only `Queue` Trains that are `Watching` with an open PR",
         r"(?i)Takeover debounce:\*\*[^.;]*formal handover", r"(?i)`Drain Set`[^.]*never enters the handover template",
     ), (r"runCount`?\s*(?:>=|≥|>)",)),
+    (HANDOVER_REF, r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)", (
+        r"per-Train progress markers, next check times and no-progress counts",
+    ), ()),
     (HANDOVER_REF, INCOMING_SEC_RE, (
         r"Read only `SKILL\.md`, this file and any listed Project Ledger",
+        r"pending-decision PR[^.]*link only[^.]*\. Defer full checks",
+        r"Before release, verify the current head and full checks",
+        r"Recheck every listed Tower on takeover\. On later triggers, read the affected entries first",
         r"equals `Tower Runtime Mode`[^.]*without opening `routing\.md`", r"(?i)do not cancel a queued Train resend",
+        r"`read_issue`[^.]*\(dispatch-reference\.md#ticket-selection-branches\)",
     ), (r"(?i)Read the skill, routing table",)),
+    (HANDOVER_REF, r"(?ms)^## 5\. Bounded Train Monitoring\n.*", (
+        r"\*\*`Queue`\.\*\*[^.]*\. Arm a silence check[^,]*`PR-only Brake`[^,]*expects a Train report",
+        r"one deduplicated one-shot `schedule_task` for both modes",
+        r"`t3_thread_read` immediately on each still-eligible Train whose next check time is at or before now",
+        r"At `4` such checks[^.]*escalate", r"Cancel the timer via `delete_scheduled_task` on handover, on `Stopped`",
+    ), ()),
     ("babbage/docs/dispatch-reference.md", r"(?ms)^## Thread Identity Self-Check\n.*?(?=^## )", (), (
         r"Cross-driver Tool Approval Limits",
     )),
@@ -2977,8 +3045,13 @@ for label, rel, old, new in (
     ("missing handover exemption", HANDOVER_REF, ", except the handover's own `t3_thread_launch`", ""),
     ("missing per-turn recheck", HANDOVER_REF, "end of every turn while a `Drain Set`", "next checkpoint"),
     ("broad incoming reads", HANDOVER_REF, "Read only `SKILL.md`, this file", "Read the skill, routing table"),
+    ("eager pending-decision CI", HANDOVER_REF, "link only on takeover", "pull full checks on takeover"),
+    ("unordered archival recheck", HANDOVER_REF, "affected entries first", "entries in any order"),
     ("identity routing recheck", "babbage/docs/dispatch-reference.md", "- Write only this verified",
      "- Verify routing under [Cross-driver Tool Approval Limits](routing.md).\n- Write only this verified"),
+    ("missing Queue silence check", HANDOVER_REF, "- **`Queue`.**", "- **Other Trains.**"),
+    ("Queue silence check disabled during brake", HANDOVER_REF, "silence check in `Continuous Advance` or `PR-only Brake`", "silence check in `Continuous Advance`"),
+    ("missing next check time on transfer", HANDOVER_REF, "markers, next check times and no-progress counts", "markers and no-progress counts"),
 ):
     mutated = {**root_doc_files, rel: root_doc_files[rel].replace(old, new)}
     if mutated[rel] == root_doc_files[rel] or not check_handover_contract(mutated):
@@ -2988,6 +3061,7 @@ for label, rel, old, new in (
 ENG_ADJ_CHECKS = (
     ("babbage/docs/dispatch-reference.md", r"(?ms)^## Ticket Selection Branches\n.*?(?=^## |\Z)", (
         r"(?i)single paginated list pass.*?targeted `read_issue`.*?`url` or a pure numeric string `key`.*?\"193\".*?`GET \.\.\./dependencies/blocked_by`",
+        r"(?i)routing holds\.\*\*[^.]*required-slot preflight.*?keep filling open execution slots with independent",
         r"(?i)`351–1000`[^.]*without requesting a pre-dispatch user size ruling",
         r"(?i)never overrides.*?check-pr-budget\.sh.*?actual diff \(code, tests, assets and deletions\)",
         r"(?i)clearly over `1000` lines or carries separable product tradeoffs",
@@ -3016,12 +3090,42 @@ ENG_ADJ_CHECKS = (
         r"(?i)Preserve the Reviewer's original report verbatim.*?reviewed SHA.*?overruled finding ID",
         r"(?i)Recompute only the deduction\(s\) and blocker cap[^.]*PR budget `SCORE_CAP`[^.]*`≥ 7/10`",
     ), ()),
-    ("babbage/docs/pr-closeout.md", r"(?ms)^## Adjudication\n.*?(?=^## |\Z)", (r"split-ticket-overrule", r"at most 50 lines \(51\+ ineligible\)"), (r"\b30[- ]line",)),
-    ("babbage/docs/pr-closeout-exceptions.md", r"(?ms)^## Large-Diff Evidence\n.*?(?=^## |\Z)", (r"50-line `Tower Closeout Approval` cap",), (r"\b30[- ]line",)),
-    ("babbage/docs/roles/coder-exceptions.md", r"(?ms)^## Review and Gate Escalations\n.*?(?=^## |\Z)", (r"at most 50 lines \(51\+ ineligible\)",), (r"\b30[- ]line",)),
+    ("babbage/docs/pr-closeout.md", r"(?ms)^## Adjudication\n.*?(?=^## |\Z)", (
+        r"split-ticket-overrule", r"\(pr-closeout-exceptions\.md#r2-closeout-fix\)",
+        r"\(pr-closeout-exceptions\.md#investigation-closeout\)",
+    ), (r"at most \d+ lines|irreproducible",)),
+    ("babbage/docs/pr-closeout-exceptions.md", r"(?ms)^## R2 Closeout Fix\n.*?(?=^## |\Z)", (
+        r"at most 50 lines \(51\+ ineligible\)",
+        r"added plus deleted lines in handwritten code and procedure documents",
+        r"from the frozen R2 `HEAD` to the fix head",
+        r"Exclude lockfiles and mechanically generated output",
+        r"one `R2-closeout` recheck on the original blocking route",
+    ), (r"\b30[- ]line",)),
+    ("babbage/docs/pr-closeout-exceptions.md", r"(?ms)^## Large-Diff Evidence\n.*?(?=^## |\Z)", (r"\(#r2-closeout-fix\)",), ()),
+    ("babbage/docs/roles/coder-exceptions.md", r"(?ms)^## Review and Gate Escalations\n.*?(?=^## |\Z)", (
+        r"\(\.\./pr-closeout-exceptions\.md#r2-closeout-fix\)",
+    ), (r"at most \d+ lines",)),
+    ("babbage/docs/roles/coder-debug-first.md", r"(?ms)^# Investigate Before Fixing\n.*", (
+        r"\*\*Scenario ran without the symptom\.\*\* Report the executed SHA, input and observed behavior",
+        r"\*\*Scenario blocked before execution\.\*\*.*?missing prerequisite and observed error.*?retry",
+        r"\(\.\./pr-closeout-exceptions\.md#investigation-closeout\)",
+    ), ()),
+    ("babbage/docs/pr-closeout-exceptions.md", r"(?ms)^## Investigation Closeout\n.*?(?=^## |\Z)", (
+        r"\*\*Scenario ran without the symptom\.\*\*.*?user confirmation to close",
+        r"\*\*Scenario blocked before execution\.\*\* Keep the Ticket open\..*?retry condition",
+    ), ()),
     ("babbage/docs/roles/coder-exceptions.md", r"(?ms)^## Conflicting or Bundled Tickets\n.*?(?=^## |\Z)", (r"split-ticket-overrule", r"pure-engineering \[Supersede\]"), ()),
     ("babbage/docs/roles/coder-closeout.md", r"(?ms)^## Closeout Report\n.*", (r"split-ticket-overrule", r"preserve the Reviewer's original report"), ()),
-    ("babbage/docs/roles/reviewer.md", r"(?ms)^## Review Scope and Severity\n.*?(?=^## |\Z)", (r"split-ticket-overrule", r"explicit user single-delivery authorization"), ()),
+    ("babbage/docs/roles/reviewer.md", r"(?ms)^## Review Scope and Severity\n.*?(?=^## |\Z)", (
+        r"split-ticket-overrule",
+        r"two delivery boundaries that can each be merged and accepted independently",
+        r"coupling seams in the diff.*?preserves their contracts and behavior",
+        r"explicit single-delivery authorization in the Dispatch Brief or directly from the user for the scope it names",
+        r"`Joint Delivery:` authorization.*?bar split-Ticket blockers",
+    ), (r"single-delivery decision in the Ticket",)),
+    ("babbage/docs/roles/reviewer.md", r"(?ms)^## Scoring \(1–10\)\n.*?(?=^## |\Z)", (
+        r"Apply split-Ticket caps only to findings that qualify under \[Review Scope and Severity\]\(#review-scope-and-severity\)",
+    ), ()),
     ("babbage/docs/tickets-reference.md", r"(?ms)^## 2\. GitHub Publishing and Readback\n.*", (
         r"outside the pure-engineering scope of \[Supersede\]\(pr-closeout-exceptions\.md#supersede\)", r"explicit user approval",
     ), (r"product/visual/architecture Supersedes",)),
@@ -3034,6 +3138,23 @@ ENG_ADJ_CHECKS = (
         r"serially whenever they share production or test files",
         r"cycles spent \(`0–2`\), prior blocking IDs, reviewed SHA and repair child Tickets[^—]*`PR Repair Batches Used`",
     ), (r"At most one automatic repair cycle",)),
+    ("babbage/docs/routing.md", r"(?ms)^### Required Slots and Table Health\n.*?(?=^## |\Z)", (
+        r"Summarize defects across the local table and applicable override", r"For each candidate, resolve",
+        r"`/babbage-setup`", r"stop that assignment before launch",
+    ), ()),
+    ("babbage/docs/pr-ops-branches-recovery.md", r"(?ms)^### Base Divergence and Rebase\n.*?(?=^### |\Z)", (
+        r"Clean sync-only rebase.*?without conflicts.*?range-diff.*?Final Gate.*?uses no PR repair batch",
+        r"Conflicts, changed patches or check failures introduced by the rebase[^.]*repair rules",
+    ), ()),
+    ("babbage/docs/pr-ops-branches-recovery.md", r"(?ms)^### Optional CI Backoff\n.*?(?=^### |\Z)", (
+        r"Reset the no-progress count[^.]*on progress", r"timed recheck[^.]*doubles the next delay",
+        r"`4` consecutive timed rechecks without progress", r"`30m` from the first optional wait on that head",
+        r"cancel it via `delete_scheduled_task` before arming the replacement",
+    ), ()),
+    ("babbage/docs/pr-ops.md", r"(?ms)^## 4\. Global Brake and Stop\n.*", (
+        r"\(handover\.md#5-bounded-train-monitoring\) for the new batch state",
+        r"Keep PR watches and CI timers off", r"restore its full \[optional CI wait state\]",
+    ), ()),
     ("babbage/docs/handover.md", r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)", (
         r"cycles spent `0–2`, prior blocking IDs, reviewed SHA and repair child Tickets, distinct from per-Train `PR Repair Batches Used`",
     ), ()),
@@ -3068,9 +3189,16 @@ errors.extend(check_eng_adjudication_contract(eng_adj_docs))
 for label, rel, old, new in (
     ("restored 350 pre-dispatch ruling", "babbage/docs/dispatch-reference.md", "without requesting a pre-dispatch user\n    size ruling", "unless the user's ruling on its size is recorded"),
     ("restored README 350 hard cap", "README.en.md", "targeting ≤350 handwritten lines at drafting", "under a hard handwritten-line budget (350 lines by default)"),
-    ("30-line closeout cap regression", "babbage/docs/pr-closeout.md", "at most 50\n  lines (51+ ineligible)", "at most 30 lines"),
+    ("30-line closeout cap regression", "babbage/docs/pr-closeout-exceptions.md", "at most 50 lines (51+ ineligible)", "at most 30 lines"),
+    ("split without coupling evidence", "babbage/docs/roles/reviewer.md", "Cite the coupling seams in the diff and show how each separate delivery preserves their contracts and behavior.", "List the files that would change."),
+    ("split scoring bypasses severity", "babbage/docs/roles/reviewer.md", "Apply split-Ticket caps only to findings that qualify under", "Apply split-Ticket caps to any splittable diff, including those covered by"),
+    ("closeout counting full PR", "babbage/docs/pr-closeout-exceptions.md", "from the frozen R2\n`HEAD` to the fix head", "from the original base SHA to the fix head"),
+    ("closure after environment block", "babbage/docs/pr-closeout-exceptions.md", "Keep the Ticket open.", "Request user confirmation to close the Ticket."),
     ("1-cycle seam review regression", "babbage/docs/pr-ops-branches-recovery.md", "At most two automatic repair cycles", "At most one automatic repair cycle"),
     ("missing seam serial rule", "babbage/docs/pr-ops-branches-recovery.md", "serially whenever they share production or test files", "in parallel"),
+    ("batch-wide routing block", "babbage/docs/dispatch-reference.md", "keep\n  filling open execution slots with independent", "wait before dispatching other"),
+    ("clean rebase charged", "babbage/docs/pr-ops-branches-recovery.md", "uses no PR repair\nbatch", "uses a PR repair batch"),
+    ("optional CI loses progress reset", "babbage/docs/pr-ops-branches-recovery.md", "Reset the no-progress count", "Preserve the no-progress count"),
     ("before a wave regression", "babbage/SKILL.md", "before each Train launch", "before a wave"),
     ("explorer duplicates t3_thread_send", "babbage/docs/roles/explorer.md", "common-discipline.md#top-level-trains", "t3_thread_send"),
     ("missing split-ticket overrule", "babbage/docs/pr-closeout-exceptions.md", "Preserve the Reviewer's original report verbatim", "Replace the Reviewer's original report"),
@@ -3084,10 +3212,11 @@ for label, rel, old, new in (
 RUNNER_ROLE_CHAR_CAP = 4500
 RUNNER_CONTRACT_CHECKS = (
     ("babbage/docs/roles/runner.md", r"(?ms)^# Runner Train\n.*", (r"`Code Ref`", r"`Executed SHA`", r"`Resource Lock`", r"`Run Budget`", r"`Abort Conditions`", r"`Stopped`", r"mode: \"auto\"", r"`Artifact Storage`", r"Resource Release: FAILED \(FROZEN_DIRTY\)", r"\(common-discipline\.md#top-level-trains\)", r"(?i)open no PR")),
-    ("babbage/SKILL.md", r"(?ms)^## 3\. Dispatch\n.*?(?=^## |\Z)", (r"When the Brief template defines `## Subagent Models`", r"\(docs/ticket-template\.md#runner-train\)")),
+    ("babbage/SKILL.md", r"(?ms)^## 3\. Dispatch\n.*?(?=^## |\Z)", (r"When the Brief template defines `## Subagent Models`",)),
+    ("babbage/docs/dispatch-reference.md", r"(?ms)^## Train Launch\n.*?(?=^## |\Z)", (r"\(ticket-template\.md#runner-train\)",)),
     ("babbage/docs/pr-ops.md", r"(?ms)^## 4\. Global Brake and Stop\n.*", (r"running `Runner Train`[^.]*`t3_thread_send` \(`mode: \"auto\"`", r"confirm job exit and `Resource Release`")),
     ("babbage-setup/root-doc-check.md", r"(?ms)^## 4\. Gates and extension pointers\n.*?(?=^## |\Z)", (r"optional `Runner` row",)),
-    ("babbage/docs/routing.md", LOOKUP_SEC_RE, (r"optional `Runner` slot", r"inherit the effective `Code: Backend`", r"report the routing error")),
+    ("babbage/docs/routing.md", LOOKUP_SEC_RE, (r"optional `Runner` slot", r"inherit the effective `Code: Backend`", r"Apply preflight to an explicit `Runner` row")),
     ("babbage/docs/thread-titles.md", r"(?ms)^# Thread Titles\n.*", (r"`Run · <run-id>`",)),
     ("babbage/docs/dispatch-reference.md", r"(?ms)^## Pre-Dispatch Brief Check\n.*?(?=^## |\Z)", (r"Runner Train", r"Code, Sweeper and Runner Briefs")),
     ("babbage/docs/handover.md", r"(?ms)^## 1\. Checkpoints and Thresholds\n.*?(?=^## )", (r"PR-less `Runner Train`s",)),
@@ -3136,7 +3265,7 @@ CONCURRENCY_CHECKS = (
     (
         "babbage/SKILL.md",
         r"(?ms)^## 3\. Dispatch\n.*?(?=^## |\Z)",
-        (r"(?i)handover before each launch[^.]*open slots are filled[^.]*report and end the turn",),
+        (r"(?i)handover before each launch", r"(?i)fill(?:ing)? (?:open )?slots.*?report and end the turn"),
         (),
     ),
     (
@@ -3197,7 +3326,7 @@ concurrency_ok_fixture = {
         "| `发车` | Enter `Continuous Advance`: launch up to 3 collision-free active Trains by default "
         "(user-overridable; [Dispatch Concurrency](docs/dispatch-reference.md#dispatch-concurrency)). |\n"
         "## 3. Dispatch\n"
-        "3. Check handover before each launch until open slots are filled, then report and end the turn.\n"
+        "3. Check handover before each launch. After filling open slots, report and end the turn.\n"
     ),
     "babbage/docs/dispatch-reference.md": (
         "## Dispatch Concurrency\n"
@@ -3228,7 +3357,7 @@ if check_dispatch_concurrency_contract(concurrency_ok_fixture):
 for label, rel, old, new in (
     ("missing default 3 in SKILL.md", "babbage/SKILL.md", "up to 3", "up to 1"),
     ("leaked Drain Set in SKILL.md", "babbage/SKILL.md", "user-overridable;", "user-overridable (`Drain Set`);"),
-    ("single-launch turn end in SKILL.md", "babbage/SKILL.md", "until open slots are filled, then report and end the turn", "then report and end the turn"),
+    ("single-launch turn end in SKILL.md", "babbage/SKILL.md", "After filling open slots", "After launching one Train"),
     ("unarchived slot count regression", "babbage/docs/dispatch-reference.md", "Count Trains currently executing (`Running`)", "Count unarchived in-flight Trains"),
     ("missing slot refill", "babbage/docs/dispatch-reference.md", "Automatically refill freed slots", "Schedule next wave"),
     ("missing no-wave-wait", "babbage/docs/dispatch-reference.md", "do not wait for the entire current wave to clear", "wait for the wave"),
@@ -3362,7 +3491,7 @@ CO_DISPATCH_CHECKS = (
     ("babbage/docs/pr-budget.md", r"(?ms)^# PR Budget\n.*", (r"discretionary release", r"`standard-dual` passes with both routes `≥ 7/10`", r"triggers silent \[De-bundle\]\(pr-closeout-exceptions\.md#de-bundle\)"), ()),
     ("babbage/docs/pr-ops.md", r"(?ms)^### Ticket Links\n.*?(?=^## |\Z)", (r"one per member Ticket \(`2` unique lines\)",), ()),
     ("babbage/docs/pr-closeout.md", r"(?ms)^## Closeout Checks\n.*?(?=^## |\Z)", (r"`Ticket:` or `Tickets:`", r"Link each member Ticket individually with `link_issue`", r'exact set match `\["<base>",\["Closes #<n1>",\.\.\.\],\|N\|,N\]`'), ()),
-    ("babbage/docs/pr-closeout.md", r"(?ms)^## Release\n.*?(?=^## |\Z)", (r"read back each member Ticket via `read_issue` and report any whose `state\.category` is not `closed` \(default branch\) or not `open` \(Integration Branch\)", r"\(pr-closeout-exceptions\.md#de-bundle\)"), ()),
+    ("babbage/docs/pr-closeout.md", r"(?ms)^## Release\n.*?(?=^## |\Z)", (r"each Ticket with `read_issue`", r"`state\.category`[^.]*`closed` on default or `open` on an Integration Branch", r"\(pr-closeout-exceptions\.md#de-bundle\)"), ()),
     ("babbage/docs/pr-closeout-exceptions.md", r"(?ms)^## De-bundle\n.*?(?=^## |\Z)", (r"if a joint PR already exists, disable auto-merge", r"completely strip every code, test and doc change belonging to `#B`", r"Restart Review at R1", r"if no PR exists yet"), ()),
     ("babbage/docs/handover.md", r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)", (r"Co-dispatch Overlap:", r"Member Ticket State:", r"unfinished Supersede or De-bundle steps"), ()),
     ("babbage/docs/handover.md", INCOMING_SEC_RE, (r"transferred Co-dispatch Train", r"`Co-dispatch Overlap`", r"`Member Ticket State`"), ()),
@@ -3403,7 +3532,7 @@ MIGRATED_GH_RE = re.compile(
 )
 T3_NATIVE_CHECKS = (
     ("babbage/docs/pr-closeout.md", r"(?ms)^## Closeout Checks\n.*?(?=^## |\Z)", (r"gh pr view <URL> --json baseRefName,body,closingIssuesReferences",), ()),
-    ("babbage/docs/pr-closeout.md", r"(?ms)^## Release\n.*?(?=^## |\Z)", (r"repo's agreed merge method via `pull_request_merge`[^.]*`expectedHeadSha`", r"`auto` and `stack` explicitly disabled", r"`gh pr merge <URL> --match-head-commit <sha>`[^.]*merge queue", r"`pull_request_read`[^.]*`isCrossRepository: false`[^.]*`head\.repo\.full_name == base\.repo\.full_name`", r"`read_issue`[^.]*`state\.category`"), ()),
+    ("babbage/docs/pr-closeout.md", r"(?ms)^## Release\n.*?(?=^## |\Z)", (r"repo's agreed merge method via `pull_request_merge`[^.]*`expectedHeadSha`", r"`auto` and `stack` explicitly disabled", r"`gh pr merge <URL> --match-head-commit <sha>`[^.]*merge queue", r"`pull_request_read`[^.]*`isCrossRepository: false`[^.]*`head\.repo\.full_name == base\.repo\.full_name`", r"`read_issue`[^.]*dispatch-reference\.md#ticket-selection-branches"), ()),
     ("babbage/docs/pr-ops.md", r"(?ms)^## 1\. PR Writing, Formal PRs and Public Comments\n.*?(?=^## |\Z)", (r"`pull_request_create`", r"`pull_request_update`", r"`pull_request_list`", r"`pull_request_read`", r"`gh api user -q \.login`", r"`pull_request_respond`.*?`resolved: true`"), ()),
     ("babbage/docs/pr-ops.md", r"(?ms)^## 3\. Remote CI and Recovery\n.*?(?=^## |\Z)", (r"`pull_request_read`", r"`ci_logs`", r"`/check-runs/<id>/annotations`"), ()),
     ("babbage/docs/pr-ops.md", r"(?ms)^## 4\. Global Brake and Stop\n.*", (r"`pull_request_list`", r"disable auto-merge and dequeue[^.]*GitHub CLI/API"), ()),
@@ -3414,6 +3543,14 @@ T3_NATIVE_CHECKS = (
     ("babbage/docs/tickets-reference.md", r"(?ms)^## 2\. GitHub Publishing and Readback\n.*", (r"`create_issue` cannot create or modify labels", r"`dependencies/blocked_by` and `sub_issues`", r"`read_issue`[^.]*dispatch-reference\.md#ticket-selection-branches"), ()),
     ("babbage/docs/pr-closeout-exceptions.md", r"(?ms)^## Supersede\n.*?(?=^## |\Z)", (r"`comment_on_issue`", r"`set_issue_state`[^.]*`closeReason` is `not-planned`", r"`pull_request_update`"), ()),
     ("babbage/docs/outbound.md", r"(?ms)^## Outbound Check\n.*?(?=^## |\Z)", (r"Before every `git push`, `pull_request_create` or `pull_request_update`[^.]*`--diff`",), ()),
+    ("babbage/docs/outbound.md", r"(?ms)^### History Scan Reuse\n.*?(?=^## |\Z)", (
+        r"only edits existing PR metadata[^.]*exit-`0` history scan[^.]*\(base, head\)[^.]*scanner version and effective source rules",
+        r"Always sanitize and scan the exact changed text", r"Tower release each require a fresh history scan",
+    ), ()),
+    ("babbage/docs/pr-budget.md", r"(?ms)^## Shared Review Trial\n.*?(?=^## |\Z)", (
+        r"same repository, `\(base, head\)` and merge-base,[^.]*mode, authorization flags, script version and effective rules",
+        r"Coder and Tower still run their own `--mode enforce` checks",
+    ), ()),
     ("babbage/docs/pr-takeover.md", r"(?ms)^## Write Authorization\n.*", (r"`pull_request_create` only from a thread checked out", r"`gh pr create --head <branch>", r"`--diff` before edits[^.]*`pull_request_update` \(`state: \"closed\"`"), ()),
     ("babbage/docs/roles/coder.md", r"(?ms)^## Boundaries\n.*?(?=^## |\Z)", (r"`read_issue`[^)]*dispatch-reference\.md#ticket-selection-branches",), ()),
     ("babbage/docs/roles/coder.md", r"(?ms)^### 4\. Collect Evidence, Push and Open a PR\n.*?(?=^### |\Z)", (r"`pull_request_create`", r"`pull_request_update`", r"`pull_request_read`"), ()),
@@ -3448,6 +3585,8 @@ for label, rel, old, new in (
     ("missing isCrossRepository guard", "babbage/docs/pr-closeout.md", "`isCrossRepository: false`", "`pull_request_read`"),
     ("missing auto/stack disable", "babbage/docs/pr-closeout.md", "`auto` and `stack` explicitly disabled", "default options"),
     ("missing pull_request_update diff", "babbage/docs/outbound.md", "or `pull_request_update`", ""),
+    ("unchecked edited PR text", "babbage/docs/outbound.md", "Always sanitize and scan the exact changed text", "Reuse the previous text scan"),
+    ("trial treated as release enforcement", "babbage/docs/pr-budget.md", "own `--mode enforce` checks", "reuse the trial on release"),
     ("missing batch link_pull_requests", "babbage/docs/handover.md", "`link_pull_requests`", "`link_pull_request`"),
     ("missing commentsTruncated pagination", "babbage/docs/dispatch-reference.md", "`commentsTruncated: true`", "`comments`"),
     ("routine gh pr create", "babbage/docs/outbound.md", "`pull_request_create`", "`gh pr create`"),
@@ -3522,6 +3661,32 @@ for label, rel, old, new in (
 # T3 native thread diagnostics (clientRequestId, t3_queue, t3_pending_request, t3_worktree_*, t3_thread_search).
 T3_THREAD_TOOLS_CHECKS = (
     (
+        "babbage/SKILL.md",
+        r"(?ms)^## 3\. Dispatch\n.*?(?=^## |\Z)",
+        (
+            r"\(docs/dispatch-reference\.md#train-launch\)",
+            r"\(docs/routing\.md#runtime-provider-failure\)",
+        ),
+    ),
+    (
+        "babbage/docs/dispatch-reference.md",
+        r"(?ms)^## Train Launch\n.*?(?=^## |\Z)",
+        (
+            r"ordinary `t3_thread_launch`[^.]*stable `clientRequestId`",
+            r"exact request with the same key",
+        ),
+    ),
+    (
+        "babbage/docs/roles/coder.md",
+        r"(?ms)^## Workflow\n.*?(?=^### |\Z)",
+        (r"\(coder-exceptions\.md#single-slot-brief-amendment\)",),
+    ),
+    (
+        "babbage/docs/roles/coder-exceptions.md",
+        r"(?ms)^## Single-Slot Brief Amendment\n.*?(?=^## |\Z)",
+        (r"\(\.\./routing\.md#runtime-provider-failure\)",),
+    ),
+    (
         "babbage/docs/handover.md",
         r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)",
         (
@@ -3575,6 +3740,8 @@ def check_t3_thread_tools_contract(docs: dict[str, str]) -> list[str]:
 
 errors.extend(check_t3_thread_tools_contract(root_doc_files))
 for label, rel, pat, repl in (
+    ("ordinary launch missing stable key", "babbage/docs/dispatch-reference.md", r"pass a stable `clientRequestId`", "pass a fresh key"),
+    ("Coder missing amendment pointer", "babbage/docs/roles/coder.md", r"\(coder-exceptions\.md#single-slot-brief-amendment\)", "(coder-exceptions.md)"),
     ("handover launch missing clientRequestId", "babbage/docs/handover.md", r"(`t3_thread_launch`[^.]*?)and\s+a\s+stable\s+`clientRequestId`", r"\1"),
     ("handover send missing clientRequestId", "babbage/docs/handover.md", r"(`t3_thread_send`[^.]*?)and\s+a\s+stable\s+`clientRequestId`", r"\1"),
     ("handover allows t3_thread_transfer", "babbage/docs/handover.md", r"never\s+substitute\s+`t3_thread_transfer`", "or use `t3_thread_transfer`"),

@@ -6,45 +6,42 @@ presentations, and [takeover preflight](pr-takeover.md) for takeovers.
 
 ## Adjudication
 
-- **Mandatory diff inspection.** Before any adjudication ruling (granting `Tower Closeout Approval`, resolving
-  review/bundled-Ticket disputes, or approving file expansion or release exceptions), read the actual `git diff` (or
-  target files at that commit) and needed context. Cite concrete evidence (`head:path:line` for added/modified/inspected
+- **Mandatory diff inspection.** For adjudication, read the actual `git diff` (or target files at that commit)
+  and relevant context before ruling. Cite concrete evidence (`head:path:line` for added/modified/inspected
   lines; `<sha>:path:line` for deletions; head check evidence for remote CI exceptions) — never rule from a Train
   summary or unverified citations. For diffs > ~300 lines, Tower may delegate read-only fact extraction per
   [Large-Diff Evidence](pr-closeout-exceptions.md#large-diff-evidence), retaining final authority and all limits below.
 - Tower may approve extra read-only investigation or collision-free supporting files with unchanged criteria/visuals
   (updating Sweeper exclusions). Backend/build expansion needs the full PR gate and isolated resources. For an in-Ticket
   root cause outside initial scope, recheck collisions and proceed only if no product decision is needed.
-- Resolve UI details, component reuse and review disputes against repo spec, design truth and root docs; mark
-  qualifying tweaks `Lightweight Check`. Overrule erroneous split-Ticket blocks under
-  [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule).
-- After R2, grant `Tower Closeout Approval` only for an undisputed, deterministic, in-scope fix of at most 50
-  lines (51+ ineligible); size/test budget violations are ineligible. Authorize one fix and one `R2-closeout` on
-  the original blocking route, update scores and send via `t3_thread_send` (`mode: "queue"`).
+- Resolve UI, reuse and review disputes against repo spec, design and root docs. Use `Lightweight Check` for
+  qualifying tweaks and [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule) for split errors.
+  For approved visual upgrades, use a [Brief Amendment](roles/coder-exceptions.md#single-slot-brief-amendment).
+- For an R2 freeze, follow [R2 Closeout Fix](pr-closeout-exceptions.md#r2-closeout-fix).
 - Escalate design/product disputes, multi-Ticket scope, conflicting criteria, two failed gate repairs, low scores,
   budget blocks and unresolved post-review issues to the user.
-- If irreproducible with a clean worktree and no commits, comment via `comment_on_issue` awaiting user confirmation to
-  close after [Outbound Check](outbound.md), archive the Train and report.
+- For a debug-first report with no fix, follow
+  [Investigation Closeout](pr-closeout-exceptions.md#investigation-closeout).
 - For bundled/wrong published Tickets before merge, follow [Supersede](pr-closeout-exceptions.md#supersede). For
   Co-dispatch conflicts, R2 freezes, `> 1000`-line blocks or visual single-Ticket withdrawals, follow
   [De-bundle](pr-closeout-exceptions.md#de-bundle).
 
 ## Closeout Checks
 
-- **Code Train compliance.** Verify scope, passing gates, head SHA, Evidence, outbound sanitization and exit 0 from
-  `"<skill-dir>/scripts/check-outbound.py" --repo <repo> --diff <base> <head>` ([Outbound Check](outbound.md)). On a
-  Lightweight Check with non-green remote checks, run the final gate once. On visible changes, verify montages and
-  addition after-images.
+- **Code Train compliance.** Verify scope, gates, head SHA, Evidence and sanitization. Run the fresh
+  [outbound history scan](outbound.md#source-and-history-outbound-scan) for `<base> <head>` and require exit 0.
+  On a Lightweight Check with non-green remote checks, run the final gate once. On visible changes, verify
+  montages and addition after-images.
 - **Code Train PR budget.** Before checking reviews/scores, rerun
   `"<skill-dir>/scripts/check-pr-budget.sh" --repo <repo> --mode enforce <base> <head>` (`--allow-tests` only if
   Brief-authorized), record the audit line on the In-Flight Board, and proceed on exit 0 `VERDICT=PASS`; else follow
   [PR Budget](pr-budget.md).
-- **Code Train review.** `standard-dual` needs two complete reviews from distinct eligible Model Families; explicit
-  `degraded-single` allows one. Zero open in-scope blockers may remain after any recorded
-  [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule). Between reviewed SHA and head, allow
-  only verified Excessive Defense deletions, clean sync-only rebases or qualifying Lightweight Check edits;
-  `R2-closeout` must cover the approved fix SHA. Use each valid route's final score (recomputed if overruled): every
-  route needs ≥7/10 to release; any ≤6/10 blocks release.
+- **Code Train review.** `standard-dual` requires two eligible distinct-family reviews. Explicit `degraded-single`
+  allows one. Zero open in-scope blockers may remain after any recorded
+  [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule). Allow only verified Excessive Defense
+  deletions, [clean sync-only rebases](pr-ops-branches-recovery.md#base-divergence-and-rebase) or qualifying
+  Lightweight Check edits after review. `R2-closeout` covers the approved fix SHA. Require ≥7/10 per route at its
+  final score, recomputed after any overrule.
 - **Ticket link.** Check implementation PRs whose current Brief has `Ticket:` or `Tickets:` (Integration Branch
   closeout, Sweeper and ticketless takeover PRs exempt). Link each member Ticket individually with `link_issue`. Run
   this command (`pull_request_read` omits `closingIssuesReferences`) against the current Brief (never the Train's
@@ -87,25 +84,26 @@ presentations, and [takeover preflight](pr-takeover.md) for takeovers.
   `number`, `expectedHeadSha`, `method`) with `auto` and `stack` explicitly disabled (never `auto: true` or
   `stack: true`, preventing unreviewed later pushes or other layers); use
   `gh pr merge <URL> --match-head-commit <sha>` only when a merge queue requires it.
-- Read back PR state and head via `pull_request_read`, and confirm same-repo branch ownership via GitHub
+- Read PR state and head via `pull_request_read` and verify branch ownership via GitHub
   (`isCrossRepository: false` or REST `head.repo.full_name == base.repo.full_name`) before deleting the remote branch.
-  After merge, read back each member Ticket via `read_issue` and report any whose `state.category` is not `closed`
-  (default branch) or not `open` (Integration Branch). Archive/clean up once merged at expected head; keep watching if
-  open. Report failures or head changes as observed
+  After merge, read each Ticket with `read_issue` per [Issue Reads](dispatch-reference.md#ticket-selection-branches).
+  Report any whose `state.category` differs from `closed` on default or `open` on an Integration Branch.
+  Archive and clean up at the expected merged head. Watch open PRs and report failures or head changes
   ([Rate Limits and Disconnects](pr-ops-branches-recovery.md#rate-limits-and-disconnects)). On a visual Co-dispatch PR,
   if the user approves `#A` and withdraws `#B`, run [De-bundle](pr-closeout-exceptions.md#de-bundle).
 
 ## Environment Cleanup
 
-Before reclaiming an archived Train or isolated subagent, verify `worktreePath` and `branch` via `t3_thread_read`.
+Verify archived Train and isolated subagent `worktreePath` and `branch` via `t3_thread_read`.
 `t3_worktree_status` and `t3_worktree_list` are optional discovery aids only: they omit detached worktrees and prove
-neither primary-root first-entry order nor clean/dirty state. Treat `git worktree list --porcelain` (primary repo root
-first) and verified deletion as the sole source of truth. Reclaim only verified-ownership worktrees (neither first
-entry nor cwd); preserve/report if work remains or ownership is unclear. For takeovers, reclaim only temp subagents.
+neither primary-root first-entry order nor clean/dirty state. Use `git worktree list --porcelain` and verified deletion
+as the sole source of truth. Skip its primary root and cwd. Preserve and report worktrees
+with uncertain ownership or remaining work. Reclaim only temp subagents on takeover.
 For a `Runner Train`, reclaim only its isolated read-only run checkout after verified resource release; never delete
 the primary project root or external `Artifact Storage` directories.
 
-- Remove the worktree with `git -C <primary-repo-root> worktree remove --force -- <worktreePath>`.
-- Confirm `branch` is nonempty and neither the default nor an active Integration Branch. Delete the local branch with
-  `git branch -D <branch>`, run `git push origin --delete <branch>` only for a verified same-repo merged PR branch, and
-  finish with `git fetch --prune origin`.
+- Require empty, successful `git -C <worktreePath> status --porcelain -uall` before
+  `git -C <primary-repo-root> worktree remove -- <worktreePath>`. On changes or errors, retain and report.
+- After verified removal, use `git branch -D <branch>` for a nonempty branch outside default and active
+  Integration Branches. Run `git push origin --delete <branch>` only for a verified same-repo merged PR branch.
+  Finish with `git fetch --prune origin`.

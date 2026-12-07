@@ -49,7 +49,8 @@ Base and Authorization:
 ```
 
 - **Header and `Base and Authorization:`.** Include the exact header keys above (never `Objective:` or
-  `Scan Base SHA:`). Single-Ticket Briefs use `Ticket: <full Issue URL>`. For an authorized
+  `Scan Base SHA:`). Single-Ticket Briefs use `Ticket: <full Issue URL>` with the same Ticket number as the heading.
+  For an authorized
   [Controlled Co-dispatch](dispatch-reference.md#controlled-co-dispatch) Code Train (`N = 2`), replace the heading
   with `# <Track prefix> #<n1>+#<n2> | <English joint summary>`, replace `Ticket:` with `Tickets:` carrying exactly
   2 unique same-repo Issue URLs (inline comma-separated or two `- <full Issue URL>` lines; mutually exclusive with
@@ -66,11 +67,12 @@ Base and Authorization:
   - `- Allowed Files:` vs `- Investigation Scope: <directory list>` — mutually exclusive; include exactly one. Use
     `- Investigation Scope:` only when the root cause is unknown, listing related source and test directories
     (include extra starting pointers under `- Required Reads:` only if not already named in the Ticket; otherwise
-    write `none`); follow [Coder](roles/coder.md).
+    write `none`); follow [Investigate Before Fixing](roles/coder-debug-first.md).
   - `- Exclusions: <adjacent paths occupied by active Trains or unmerged PRs>` — optional; include only when adjacent
     paths are occupied by active Trains or unmerged PRs, and omit otherwise.
   - `- Required Reads:` — required; list only specific pointers (exact file paths, sections/anchors or Ticket
     comments) needed to start that are not already covered by the Ticket, repository root docs or `Allowed Files:`.
+    Where applicable, point to the recorded single-delivery authorization and its covered scope for Review.
     Write `none` when no extra pointer is needed.
   - `- Capture Evidence: <pages and capture specs, or confirmed new page/item>` — optional, for a Visual Track or
     visible-change Code Train only. Include only when the Ticket omits pages/viewports or render specs (resolve
@@ -83,8 +85,9 @@ Base and Authorization:
     Omit otherwise.
 - **`## Gates` and `## Isolated Resources`.** Include both `- Iteration Check:` and `- Final Gate:` under `## Gates`.
   Under `## Isolated Resources`, list one or more `- ` items for non-overlapping resources, or `- none`.
-- **`## Subagent Models`.** Fill every subagent model the Train needs (resolved and clamped under
-  [Routing Rules](routing.md)); the Train stops and reports on a missing entry. Append `` , runtimeMode=`<mode>` ``
+- **`## Subagent Models`.** Fill every subagent model with a resolved `providerInstanceId`, `model` and JSON object
+  for `options` under [Routing Rules](routing.md#3-table-header-and-dynamic-effort). The Train stops and reports on
+  a missing entry. Append `` , runtimeMode=`<mode>` ``
   only when explicit `runtimeMode` is required by
   [Cross-driver Tool Approval Limits](routing.md#cross-driver-tool-approval-limits); omit `runtimeMode` to inherit.
   - Under `Review Mode: standard-dual`, include both `- Review A:` and `- Review B:` from two distinct Model Families,
@@ -93,9 +96,10 @@ Base and Authorization:
   - `` - Review Fallback: providerInstanceId=`<id>`, model=`<model>`, options=`<json>` `` — optional; include only when
     supplying an in-Train fallback route.
   - `- Viewer: Baseline Screenshot: ...` and `- Viewer: Visual Review: ...` — required for a Visual Track or
-    visible-change Code Train; omit otherwise.
-- **Follow-up notices.** Send `[Lightweight Check]` and `[Tower Closeout Approval]` separately via `t3_thread_send`
-  per [Coder](roles/coder.md); they are not Dispatch Brief sections.
+    visible-change Code Train, including Custom Tracks with a visual workflow. Omit otherwise. Follow the
+    [Pre-Dispatch Brief Check](dispatch-reference.md#pre-dispatch-brief-check).
+- **Follow-up notices.** Use separate notices for `[Lightweight Check]` and `[Tower Closeout Approval]` per
+  [Coder](roles/coder.md), or a [Single-Slot Brief Amendment](roles/coder-exceptions.md#single-slot-brief-amendment).
 
 ## Read-only Train
 

@@ -50,6 +50,8 @@ Consult current benchmarks when needed. Compare role-specific scores, unit cost 
   Train.
 - Use the frozen `=car` token to match the Code Train's effort or `=car-1` for one level below it.
   Relative effort can include a ceiling or floor, as in `=car (ceiling high)` or `=car-1 (floor medium)`.
+  Under [Dynamic Effort](routing.md#3-table-header-and-dynamic-effort), target `high` with bounds `high` to `xhigh`
+  and model support for `medium` and `xhigh` resolves to `xhigh`.
 - Use `none` to send only Extra Options and leave effort unset.
 - Reviewers and Viewers can use relative effort. Gate Runner, Sweeper, Sweeper Verifier, Runner and both Exploration
   slots use fixed effort or `none`. For a Tower-dispatched Visual Review during PR takeover, treat relative effort as
@@ -60,6 +62,13 @@ Consult current benchmarks when needed. Compare role-specific scores, unit cost 
 - Prefer subscription models for code, review, Sweeper Verifier and Deep Exploration. Apply effort bounds to roles with
   tight hourly or weekly limits.
 - Prefer economical metered models for Viewers, Gate Runner, Sweeper evidence and Sharded Exploration.
+
+### Account Pool Setup
+
+When local capabilities list the role's exact model on multiple instances of a driver, ask in the local preview
+whether they represent the same provider and account type with separate quotas. If so, offer an optional pool and
+confirm its members and order. Preview one row per member using [Account Pools](routing.md#account-pools) and
+validate each row against capabilities. Keep single-instance rows when the user skips pooling.
 
 ## 5. Remote Sessions Outside Local Routing
 

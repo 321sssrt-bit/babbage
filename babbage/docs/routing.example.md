@@ -10,7 +10,8 @@ Review Mode: standard-dual
 
 | Slot | Instance ID | Model ID | Effort | Extra Options | Model Family |
 |---|---|---|---|---|---|
-| Code: Backend | `codex` | `gpt-5-codex` | `xhigh` | `{}` | `gpt-5` |
+| Pool: Code: Backend | `example-account-a` | `gpt-5-codex` | `xhigh` | `{}` | `gpt-5` |
+| Pool: Code: Backend | `example-account-b` | `gpt-5-codex` | `xhigh` | `{}` | `gpt-5` |
 | Code: Frontend | `antigravity` | `gemini-2.5-pro` | `high (ceiling high)` | `{}` | `gemini-2.5` |
 | Code: Visual | `antigravity` | `gemini-2.5-pro` | `high (ceiling high)` | `{}` | `gemini-2.5` |
 | Review Primary 1 | `codex` | `gpt-5-codex` | `=car` | `{}` | `gpt-5` |
@@ -24,6 +25,7 @@ Review Mode: standard-dual
 | Deep Exploration | `codex` | `gpt-5-codex` | `high` | `{}` | `gpt-5` |
 | Sharded Exploration | `openrouter` | `deepseek-chat` | `high` | `{}` | `deepseek-v3` |
 
+The Backend slot illustrates an [Account Pool](routing.md#account-pools) with synthetic account IDs.
 See the [Routing Guide](routing-guide.md#effort-notation) for relative effort, bounds and no-effort syntax.
 
 ## Repository Override Example

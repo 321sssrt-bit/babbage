@@ -21,19 +21,18 @@ replies/HTML cards (incl. visuals), and the target repo's language for Issues an
 relative to their containing file. Expand `<skill-dir>` to an absolute path before running commands or passing paths,
 and place `Skill dir: <absolute path>` after the role instruction in every Brief, Handover and direct subagent prompt.
 
-**Pin Tower.** When first taking the standing Tower role, pin this thread with `t3_thread_organize` (`action: "pin"`).
+**Pin Tower.** On taking the role, pin this thread via `t3_thread_organize` (`action: "pin"`).
 
-**Preflight before first dispatch**
+**Cold start.** Read this entry and the applicable preflight only. Open references when their branch applies.
+For handover, see [Incoming Tower](docs/handover.md#4-incoming-tower).
 
-1. Once per generation, verify `link` and `runtimeMode` by exact `currentThreadId`
-   ([Thread Identity](docs/dispatch-reference.md#thread-identity-self-check)). Check routing, overrides,
-   availability and permissions under [Routing Rules](docs/routing.md) (if missing, stop and suggest
-   `/babbage-setup` or `$babbage-setup` in Codex).
-2. Read optional `AGENTS.md` and `CONTRIBUTING.md` at the dispatch base for gate commands; for context reuse, Git
-   reads (mode `120000` symlinks) or issue-source pointers such as `docs/agents/issue-tracker.md`, follow
-   [Preflight Edge Cases](docs/dispatch-reference.md#preflight-edge-cases) before continuing.
-3. Combine per-stack commands into the full gate (ask only if both lack them). Continue without domain docs, and
-   check Issue availability during Ticket selection.
+**Dispatch preflight**
+
+1. For a new batch, verify the [local skill baseline](docs/dispatch-reference.md#local-skill-baseline).
+2. Once per generation, verify [Thread Identity](docs/dispatch-reference.md#thread-identity-self-check).
+3. Read optional `AGENTS.md` and `CONTRIBUTING.md` at the dispatch base for gates. Combine per-stack commands (ask
+   only if both lack them). For Git reads, context reuse or tracker pointers, see
+   [Preflight Edge Cases](docs/dispatch-reference.md#preflight-edge-cases).
 
 ## 1. Tracks
 
@@ -92,7 +91,7 @@ affects eligibility, routing or Briefs.
 
 ## 3. Dispatch
 
-1. **Local execution.** Check permissions under [Routing Rules](docs/routing.md#2-local-execution-and-availability).
+1. **Routing preflight.** Check [Required Slots](docs/routing.md#required-slots-and-table-health).
    Use `delegate_task` for Tower's direct subagents with a `title` under [Thread Titles](docs/thread-titles.md).
    In-Train subagents share the Train's worktree. Reclaim isolated direct-subagent worktrees per
    [Environment Cleanup](docs/pr-closeout.md#environment-cleanup) after reading results.
@@ -101,12 +100,12 @@ affects eligibility, routing or Briefs.
    [Dispatch Brief](docs/ticket-template.md) (`Investigation Scope` if root cause is unknown). Use a client Final Gate
    only if scope excludes backend/build work; else the full PR gate.
 3. **Validate and launch.** When the Brief template defines `## Subagent Models`, fill it per
-   [Routing Rules](docs/routing.md) sections 1–4. Validate via `<skill-dir>/scripts/check-brief.py`
-   ([Pre-Dispatch Brief Check](docs/dispatch-reference.md#pre-dispatch-brief-check)); stop on failure and send
-   verbatim. Pass `modelSelection` and a [Thread Titles](docs/thread-titles.md) `title` to `t3_thread_launch`
-   (worktree, `startFromOrigin: true`, authorized base for Code/Sweeper; pinned isolation per
-   [Runner](docs/ticket-template.md#runner-train); project root for Read-only). Repeat (checking handover before each
-   launch) until open slots are filled, then report and end the turn.
+   [Routing Rules](docs/routing.md). Run `<skill-dir>/scripts/check-brief.py`
+   ([Brief Check](docs/dispatch-reference.md#pre-dispatch-brief-check)); stop on failure and send verbatim.
+   Follow [Train Launch](docs/dispatch-reference.md#train-launch) or, on model errors,
+   [Runtime Provider Failure](docs/routing.md#runtime-provider-failure).
+   Check handover before each launch. After filling slots with eligible Tickets, reconcile
+   [Train monitoring](docs/handover.md#5-bounded-train-monitoring), then report and end the turn.
 
 ## 4. Train Closeout and Release
 
@@ -136,4 +135,4 @@ and follow [PR Takeover](docs/pr-takeover.md) for taken-over PRs.
 ## 6. Automatic Handover
 
 Check [Tower Handover](docs/handover.md) before each Train launch, after closeout/merge, or on
-timeout/interruption/context limit.
+timeout/interruption/context limit. Reconcile [Train monitoring](docs/handover.md#5-bounded-train-monitoring) on wakes.

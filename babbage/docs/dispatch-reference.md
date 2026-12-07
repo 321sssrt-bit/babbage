@@ -6,6 +6,14 @@ montage and review-tracking guidance, Custom Track declaration validation, low-f
 default dispatch concurrency and slot refill, controlled Co-dispatch guardrails, and HTML card rendering. For the main
 dispatch workflow, built-in Track definitions and closeout pointers, return to [Babbage](../SKILL.md).
 
+## Local Skill Baseline
+
+Before a new batch, confirm that the on-disk `<skill-dir>` runtime files, including the role files and scripts,
+match the skill repository's current remote default-branch tree. Use the skill's upstream, even when dispatching
+in another repository. Compare the actual installed files, including obsolete extras, without loading reference
+contents into context. Check again for each new batch in a long-lived session. If the baseline differs or cannot
+be verified, report it and resolve which version to load before drafting Briefs.
+
 ## Thread Identity Self-Check
 
 Run this check once per Tower generation before its first dispatch (including a new generation started by
@@ -34,6 +42,8 @@ Run this check once per Tower generation before its first dispatch (including a 
 
 ## Dispatch Boundaries
 
+- **Temporary model selection.** Resolve multiple local channel matches under [Account Pools](routing.md#account-pools)
+  before writing concrete routes into the Dispatch Brief.
 - **Directory-and-filename preflight only.** Before dispatching, inspect only directory layout and file names
   (such as via `rg --files`) to determine `Allowed Files:` (or `Investigation Scope:`) and the gate impact area
   (client vs full PR gate). Do not read business source code to pre-design implementation constraints for the Train.
@@ -54,13 +64,32 @@ Brief text with `<skill-dir>/scripts/check-brief.py`:
 1. Assemble the complete English Dispatch Brief from [Dispatch Brief Template](ticket-template.md) in a file or pipe
    it via standard input; place any literal `<...>` code tokens in a fenced code block under an item.
 2. Run `"<skill-dir>/scripts/check-brief.py" <file>` (or pipe the exact text to
-   `"<skill-dir>/scripts/check-brief.py"`).
+   `"<skill-dir>/scripts/check-brief.py"`). Pass `--visual` before the file argument or when reading from stdin for
+   any Code Train whose applicable workflow is visual, including a Custom Track with `Visual Workflow: yes`.
 3. On nonzero exit, stop and do not dispatch; fix every reported violation and rerun until exit `0`.
 4. Send the exact passing text verbatim as the `t3_thread_launch` prompt. After any edit, rerun `check-brief.py`
    before dispatching.
 5. For Code, Sweeper and Runner Briefs exceeding 3,500 Unicode characters, `check-brief.py` prints a length reminder
    while still exiting `0`; trim non-dispatch prose or route prerequisites per
    [Dispatch Boundaries](#dispatch-boundaries) if needed (Read-only Briefs emit no length reminder).
+
+## Train Launch
+
+Pass `modelSelection`, the validated Brief and a [Thread Titles](thread-titles.md) `title` to
+`t3_thread_launch`. Use an isolated worktree
+with `startFromOrigin: true` and the authorized base for Code and Sweeper, pinned isolation per
+[Runner](ticket-template.md#runner-train), or the project root for Read-only.
+
+For each ordinary `t3_thread_launch`, pass a stable `clientRequestId`. Key it to the originating Tower, project,
+Train type, work identity (Ticket set, sweep, Runner run ID or read-only request), target base and a per-launch
+attempt number. Record the key and exact request on the In-Flight Board before calling. Reserve the work and its
+resources while acknowledgement is uncertain. Use `t3_thread_read` for a returned thread ID, or locate candidates
+with `t3_thread_list` in the same project and verify their first Brief and workspace against the request. If
+acceptance is still uncertain, replay the exact request with the same key once and read back again. If still
+unresolved, retain the reservation and report it. A matching thread is the existing Train even if its first run
+failed. Advance the attempt number only for a deliberate new launch after confirmed rejection without a thread,
+or authorized replacement after reconciling the previous Train and its ownership. Apply
+[Runtime Provider Failure](routing.md#runtime-provider-failure) before switching routes.
 
 ## Visual Track Guidance
 
@@ -96,9 +125,13 @@ Brief text with `<skill-dir>/scripts/check-brief.py`:
 
 ## Ticket Selection Branches
 
+- **Routing holds.** Record a Ticket blocked by [required-slot preflight](routing.md#required-slots-and-table-health)
+  with its slot, reason and retry condition. Report it with the table-health summary. Leave it unlaunched and keep
+  filling open execution slots with independent, eligible Tickets whose routing passes. Preserve dependency,
+  collision and batch-state checks. Recheck held Tickets when the routing decision or availability changes.
 - **Candidate inventory reads.** Run a single paginated list pass (such as `list_issues`) to collect open candidates.
-  Do targeted `read_issue` follow-ups (passing the returned `url` or a pure numeric string `key` such as `"193"`,
-  never `"#193"`) only for shortlisted Tickets missing body details, comment rulings or linked PRs, and use the
+  Do targeted `read_issue` follow-ups only for shortlisted Tickets missing body details, comment rulings or linked
+  PRs. For `read_issue`, pass the returned `url` or a pure numeric string `key` such as `"193"`. Use the
   targeted REST readback (`GET .../dependencies/blocked_by` per
   [GitHub Publishing and Readback](tickets-reference.md#2-github-publishing-and-readback)) when native blockers
   must be verified. When `read_issue` returns `commentsTruncated: true`, paginate the remaining comments via GitHub

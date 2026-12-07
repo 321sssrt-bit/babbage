@@ -58,7 +58,8 @@ linked extensions. Use the user's language. Keep the audit read-only until its c
   optional `Runner` row (at most one; omitting it inherits effective `Code: Backend`), and at most one existing valid
   `Hygiene` row (ignored without triggering reconfiguration). Report any missing or other header, malformed row,
   duplicate slot or other slot label as a structural error and use local routing until the override is valid.
-- Check model matches, effort and Model Family diversity in the merged routing. Reuse the current capability lookup.
+- Resolve model matches under [Account Pools](../babbage/docs/routing.md#account-pools) and check effort and Model
+  Family diversity in the merged routing. Reuse the current capability lookup.
   Search by short name only for omitted models in structurally valid overrides. Apply only validated override tables.
   Report override problems here and keep the fast path for a healthy local table in the bundled format.
 

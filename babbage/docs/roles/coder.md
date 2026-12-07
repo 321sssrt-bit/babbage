@@ -1,8 +1,8 @@
 # Coder Role
 
-Read [Common Role Discipline](common-discipline.md) first. Complete the assigned Ticket(s) in your worktree and open
-a formal PR for Tower to merge. Follow the visual workflow when Track or Brief authorizes visible changes, any
-target-repo Track order, [PR Operations](../pr-ops.md) for PR writes/comments/rate limits/rebases, and
+Read [Common Role Discipline](common-discipline.md) first. Deliver a formal PR from your worktree for Tower.
+Follow the visual workflow for authorized visible changes and any target-repo Track order. Use
+[PR Operations](../pr-ops.md) for PR writes, comments, rate limits and rebases, and
 [Outbound Check](../outbound.md) before every commit, push (incl. Lightweight Check), PR write or comment.
 
 - **Investigation Scope** triggers [Investigate Before Fixing](coder-debug-first.md) before editing; it sets the
@@ -22,11 +22,11 @@ target-repo Track order, [PR Operations](../pr-ops.md) for PR writes/comments/ra
    [`AGENTS.md` and `CONTRIBUTING.md`](../dispatch-reference.md#preflight-edge-cases) and named docs, Brief
    required reads, allowed files, `<skill-dir>` docs, and adjacent code in the same module. Report the reason and
    wait for approval before broad exploration across unrelated subsystems.
-3. **Review and gate budget.** Max two regular review rounds (carried across rebases, Lightweight Checks and Handovers;
-   Supersede/De-bundle restarts at R1). Freeze and report if R2 leaves an in-scope blocker open, the same gate fails
-   after two fixes, or a post-Final-Gate/post-PR behavior change exhausts the review budget. Follow
-   [Review and Gate Escalations](coder-exceptions.md#review-and-gate-escalations) for freeze reports, remaining-round
-   incremental reviews and `[Tower Closeout Approval]`.
+3. **Review and gate budget.** Max two regular review rounds across rebases, Lightweight Checks and Handovers.
+   Supersede/De-bundle restarts at R1. Freeze and report for open in-scope R2 blockers, the same gate failing after
+   two fixes, or a behavior change after Final Gate or PR that exhausts review. See
+   [Review and Gate Escalations](coder-exceptions.md#review-and-gate-escalations) for reports, incremental review and
+   `[Tower Closeout Approval]` limits.
 4. **Conflicting, bundled or disputed-split Tickets.** If acceptance criteria conflict with observed behavior or a
    blocker comment, a Ticket bundles outcomes or is wrong, or R1 raises a disputed split-Ticket block, freeze and
    report without cutting criteria or starting R2; see
@@ -39,17 +39,18 @@ target-repo Track order, [PR Operations](../pr-ops.md) for PR writes/comments/ra
 
 ## Workflow
 
-Record starting `HEAD` as `base SHA`. Use local `delegate_task` calls, each with a `title` under
-[Thread Titles](../thread-titles.md). Copy `target` and any top-level `runtimeMode` only from
-`## Subagent Models` (stop and report if missing). Set `target.model` explicitly and dispatch `antigravity` only at
-`full-access`. Start each with these two lines (expanding `<skill-dir>`) plus only the role's inputs:
+Record starting `HEAD` as `base SHA`. Use local `delegate_task` calls with a `title` under
+[Thread Titles](../thread-titles.md). Set `target` (with explicit `model`) and optional `runtimeMode` from the
+effective `## Subagent Models`. `antigravity` requires inherited `full-access`. For failed or missing slots and
+amendments, see [Single-Slot Brief Amendment](coder-exceptions.md#single-slot-brief-amendment).
+Prepend these lines to the role inputs:
 
 ```text
 Role instruction: Read <skill-dir>/docs/roles/<role file> first.
 Skill dir: <absolute path from Dispatch Brief>
 ```
 
-Keep working until waiting on a subagent or Tower. Revert temporary or out-of-scope edits by path.
+Work until a subagent or Tower must respond. Revert temporary or out-of-scope edits by path.
 Never run `curl | tar`.
 
 ### 1. Implement, Verify and Commit
@@ -71,10 +72,10 @@ Never run `curl | tar`.
 
 ### 2. Review
 
-- Follow [Reviewer Role](reviewer.md). For `standard-dual`, dispatch two reviewers in parallel with stable
-  prefixes `A` and `B` on the same `base SHA` and committed `head SHA`. For explicit
-  `Review Mode: degraded-single`, dispatch one reviewer from a different Model Family than the Train. Verify early
-  findings read-only and wait for all concurrent reviews before editing.
+- Share the [review trial](../pr-budget.md#shared-review-trial) per SHA pair. Follow [Reviewer Role](reviewer.md).
+  For `standard-dual`, dispatch `A` and `B` in parallel on the same base and committed head. For explicit
+  `Review Mode: degraded-single`, dispatch one reviewer from a different Model Family than the Train. Wait for
+  all concurrent reviews before editing; verify early findings read-only.
 - Prefer removing or narrowing work for an in-scope `[Blocking]` finding (such as stripping one-off tests or
   trimming oversized changes); avoid adding locks, caches, helpers or config merely to pass review. Rebut false
   findings with code/Evidence. Drop in-scope `[Excessive Defense]` unless an external input/real trigger justifies it.
@@ -103,9 +104,8 @@ Never run `curl | tar`.
 ### 4. Collect Evidence, Push and Open a PR
 
 - At final `HEAD`, verify each acceptance criterion via existing entry points, recording commands/inputs and results.
-- Before `git push`, `pull_request_create` (which pushes) or `pull_request_update`, pass
-  `"<skill-dir>/scripts/check-outbound.py" --diff "$base_sha" HEAD` and title/body checks per
-  [Outbound Check](../outbound.md); stop and fix history on nonzero exit.
+- Before `git push`, `pull_request_create` or `pull_request_update`, apply the history and text checks under
+  [Outbound Check](../outbound.md#outbound-check).
 - Under `PR-only brake`, verify auto-merge is off first. Open a formal PR via `pull_request_create` (or push and edit
   via `pull_request_update`) against the base using [Ticket Links](../pr-ops.md#ticket-links).
 - After opening/updating, inspect checks via `pull_request_read` plus required checks, `/check-runs/<id>/annotations`

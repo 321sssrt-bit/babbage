@@ -13,8 +13,9 @@ resources such as ports or a temporary database. Include the PR number for a PR 
 ## Procedure
 
 1. If given a PR number, fetch and check out that PR's `head SHA` in your own worktree.
-2. Before running any gates, verify that `git rev-parse HEAD` equals the supplied `head SHA`.
-   Stop and report a mismatch.
+2. Before running any gates, verify that `git rev-parse HEAD` equals the supplied `head SHA` and that
+   `git status --porcelain --untracked-files=all` succeeds with empty output in the gate worktree.
+   Stop and report any mismatch, unexpected uncommitted changes or verification error.
 3. Execute each gate in order using only the supplied isolated resources. Collect every exit code and the
    tail of the output for each failed command.
 4. Shut down the processes you started.

@@ -40,8 +40,8 @@ git clone https://github.com/321sssrt-bit/babbage.git ~/.agents/babbage
 Open your target repository in T3 Code and start in four steps:
 
 1. **Map your models once**: run `/babbage-setup` to generate your complementary routing table outside the repo
-   (`~/.config/babbage/routing.md`) and check your repo's root docs and gate commands.
-   You can also configure custom Tracks for your project in `/babbage-setup`.
+   (`~/.config/babbage/routing.md`), optionally pool multiple accounts for the same model with round-robin and
+   cooldown failover, check your repo's root docs and gate commands, and configure custom Tracks.
 2. **Turn your spec into small Tickets**: once you've worked out the requirements your favorite way, run
    `/babbage-tickets` to break them into atomic GitHub Issues with dependency ordering.
 3. **Let Tower run the dispatch**: invoke `/babbage`, say `list candidates` to see what's ready, `dispatch` to launch
@@ -70,8 +70,10 @@ Day to day, a delivery loop feels like this:
 - **Scripts guard the floor, SHA locks guard the merge**. PR size budgets, test quotas, and per-commit outbound
   sanitization (blocking local paths, thread IDs, secrets, and private hosts) are enforced by scripts. Tower watches
   CI and merges only against the exact reviewed commit SHA before cleaning up the worktree.
-- **Long sessions don't get dumb**. When Tower approaches context limits, it packs its live state and hands over
-  losslessly to the next-generation Tower.
+- **Long sessions don't get dumb, and hiccups don't stall the batch**. Near context limits, Tower packs live state
+  (including pool cursors and cooling accounts) and hands over losslessly to the next generation. On quota exhaustion,
+  429s, early stops, or single-slot issues, it fails over across pools, amends a single in-flight subagent slot, keeps
+  independent healthy Tickets moving, and monitors silent Queue Trains.
 
 ## Design Principles
 
@@ -85,17 +87,17 @@ Day to day, a delivery loop feels like this:
 - **English internals, your language at the surface**: specs, Dispatch Briefs, subagent prompts, and review reports
   stay in English (with optional structured `outputSchema` closeouts) to prevent translation drift, while Babbage
   speaks your language to you and matches the target repo's language on GitHub.
-- **Scripts and native tools over wishful prompts**: budgets, test quotas, brief validation, and outbound
-  sanitization are enforced by scripts, while daily PR/CI, thread, preview, and device flows use T3 Code's native
-  tools.
+- **Scripts and native tools over wishful prompts**: budgets, test quotas, brief and route validation, clean-worktree
+  guards, and outbound sanitization are enforced by scripts, while daily PR/CI, thread, preview, and device flows use
+  T3 Code's native tools.
 
 ## Five Skills & Four Train Kinds
 
 | Skill | What It Does | When to Use |
 | --- | --- | --- |
-| `/babbage-setup` | Builds your 13+1 complementary routing table and audits repo docs & gates | First setup or changing subscriptions |
+| `/babbage-setup` | Builds your 13+1 routing table (with optional multi-account pools) and audits repo docs & gates | First setup or changing subscriptions |
 | `/babbage-tickets` | Turns finished specs into atomic Issues with `Blocked by` & `track:*` labels | After finishing any spec or diagnosis |
-| `/babbage` | Standing Tower: triage, parallel dispatch, adjudication, CI, merge & handover | Day-to-day continuous delivery |
+| `/babbage` | Standing Tower: triage, parallel dispatch, failover, adjudication, CI, merge & handover | Day-to-day continuous delivery |
 | `/babbage-cleanup` | Removes dead code, low-value tests, stale comments & docs (`+0` added lines) | Periodic repo cleanup |
 | `/babbage-retro` | Read-only audit of real runs & PRs to surface model weaknesses & bottlenecks | Tuning routing after a batch |
 

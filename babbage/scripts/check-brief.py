@@ -1,26 +1,31 @@
 #!/usr/bin/env python3
-# Usage: check-brief.py [file]
+# Usage: check-brief.py [--visual] [file]
 # Validates a Dispatch Brief against babbage/docs/ticket-template.md.
 # Exits 0 on pass (warning on Code/Sweeper/Runner > 3,500 chars), 1 on violations, 64 on usage errors.
 from __future__ import annotations
-import argparse, dataclasses, pathlib, re, sys
+import argparse, dataclasses, json, pathlib, re, sys
 
 LENGTH_LIMIT = 3500
 FENCE_RE = re.compile(r"^([ \t]*)(`{3,}|~{3,})(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*$")
 KEY_LINE_RE = re.compile(r"^([A-Za-z][A-Za-z0-9 /-]*):(.*)$")
 ROLE_RE = re.compile(r"^Read (.+)/docs/roles/(coder|explorer|sweeper-execute|runner)\.md first\.$")
-CODE_SINGLE_HEADING_RE = re.compile(r"^# (?!(?:Read-only|Sweep|Run)\s*\|)[^#|]*[^\s#|][^#|]*#\d+\s*\|\s*\S")
+CODE_SINGLE_HEADING_RE = re.compile(r"^# (?!(?:Read-only|Sweep|Run)\s*\|)[^#|]*[^\s#|][^#|]*#(\d+)\s*\|\s*\S")
 CODE_JOINT_HEADING_RE = re.compile(r"^# (?!(?:Read-only|Sweep|Run)\s*\|)[^#|]*[^\s#|][^#|]*#(\d+)\+#(\d+)\s*\|\s*\S")
 JOINT_DELIVERY_RE = re.compile(r"^#(\d+)(?:\s*,\s*|\s*\+\s*)#(\d+)\s*\(\s*authorized batch policy\s*\)$", re.I)
 RUNNER_HEADING_RE = re.compile(r"^# Run \| [^|\s]+ \| .*\S")
 VISUAL_HEADING_RE = re.compile(r"^# (?:\[visual\]|【视觉】)", re.I)
-ISSUE_URL_RE = re.compile(r"^https?://([^/\s]+)/([^/\s]+/[^/\s]+)/issues/(\d+)/?$", re.I)
+ISSUE_URL_RE = re.compile(r"^https?://([^/\s?#\\]+)/([^/\s?#\\]+/[^/\s?#\\]+)/issues/(\d+)/?$", re.I)
+ROUTE_RE = re.compile(
+    r"providerInstanceId=`([^`\s]+)`,\s*model=`([^`\s]+)`,\s*options=`(.*?)`"
+    r"(?:,\s*runtimeMode=`([^`\s]+)`)?"
+)
 ABS_PATH_RE = re.compile(r"^(?:/|[A-Za-z]:[/\\])")
 PLACEHOLDER_RE = re.compile(r"<(?!(?:https?://|mailto:|/))(\.{3}|[^\W\d_][^<>=\n\"'@]*[^\W_]|[^\W\d_])>")
 HEX_SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$", re.I)
 DIGEST_REF_RE = re.compile(r"^(?:\S+@)?sha256:[0-9a-f]{64}$", re.I)
-EMPTY_LOCK_TOKENS = frozenset({"none", "n/a", "na", "null", "nil", "empty", "—"})
+EMPTY_VALUE_TOKENS = frozenset({"none", "n/a", "na", "null", "nil", "empty", "—"})
+ROUTE_PLACEHOLDERS = EMPTY_VALUE_TOKENS | {"tbd", "todo", "placeholder"}
 VIEWER_LABELS = ("Viewer: Baseline Screenshot", "Viewer: Visual Review")
 ROLE_TO_VARIANT = {"coder": "code", "explorer": "read-only", "sweeper-execute": "sweeper", "runner": "runner"}
 BASE_AUTH_REQ = ("Worktree Base", "PR Base", "Direct Test Evidence")
@@ -264,7 +269,28 @@ def parse_co_dispatch_tickets(ln: int, val: str, items: list[Item], ph_lines: se
         violations.append(f"line {ln}: 'Tickets:' must reference the same repository")
     return [num for _, _, num in parsed] if len(parsed) == 2 and len(raw_entries) == 2 else None
 
-def validate_brief(text: str) -> tuple[str | None, list[str], list[str]]:
+def reject_json_constant(value: str) -> None:
+    raise ValueError(f"invalid JSON constant: {value}")
+
+def parse_route(label: str, line_no: int, value: str, violations: list[str]) -> tuple[str, str] | None:
+    match = ROUTE_RE.fullmatch(value)
+    if not match:
+        violations.append(f"line {line_no}: invalid route for '- {label}:' (expected providerInstanceId, model and options)")
+        return None
+    instance, model, raw_options, runtime_mode = match.groups()
+    if any(field.casefold() in ROUTE_PLACEHOLDERS for field in (instance, model, runtime_mode) if field):
+        violations.append(f"line {line_no}: placeholder in route for '- {label}:'")
+        return None
+    try:
+        options = json.loads(raw_options, parse_constant=reject_json_constant)
+    except (ValueError, RecursionError):
+        options = None
+    if not isinstance(options, dict):
+        violations.append(f"line {line_no}: invalid JSON object in options for '- {label}:'")
+        return None
+    return instance, model
+
+def validate_brief(text: str, *, visual: bool = False) -> tuple[str | None, list[str], list[str]]:
     heading, header_keys, base_auth_items, ticket_items, sections, violations, placeholders = parse_brief(text)
     ph_lines = {ln for ln, _ in placeholders}
     violations.extend(f"line {ln}: placeholder: unexpanded placeholder '{tok}'" for ln, tok in placeholders)
@@ -276,6 +302,8 @@ def validate_brief(text: str) -> tuple[str | None, list[str], list[str]]:
         for sec in sections:
             violations.extend(sec.errors)
         return None, violations, []
+    if visual and variant != "code":
+        violations.append("--visual requires a Code Train Brief")
 
     spec = VARIANTS[variant]
     if heading is not None and h_var != variant:
@@ -366,6 +394,13 @@ def validate_brief(text: str) -> tuple[str | None, list[str], list[str]]:
         models, scope = sec_vals.get("Subagent Models", {}), sec_vals.get("Scope", {})
         has_tickets, has_joint = "Tickets" in seen_hdr, "Joint Delivery" in ba_vals
         ticket_nums: list[int] | None = None
+        single_issue = None
+        if "Ticket" in seen_hdr:
+            t_ln, t_val = seen_hdr["Ticket"][0]
+            if t_val and t_ln not in ph_lines:
+                single_issue = ISSUE_URL_RE.fullmatch(t_val)
+                if not single_issue:
+                    violations.append(f"line {t_ln}: invalid Issue URL '{t_val}' in 'Ticket:' (expected full Issue URL)")
         if has_tickets:
             t_ln, t_val = seen_hdr["Tickets"][0]
             if t_val or ticket_items:
@@ -381,6 +416,10 @@ def validate_brief(text: str) -> tuple[str | None, list[str], list[str]]:
                     violations.append(f"line {heading[0]}: co-dispatch heading Tickets (#{h1}, #{h2}) must match 'Tickets:'")
             elif has_tickets:
                 violations.append(f"line {heading[0]}: co-dispatch brief heading must list both Tickets (e.g. '#a+#b')")
+            elif single_issue and (single_heading := CODE_SINGLE_HEADING_RE.match(heading[1])):
+                heading_num, issue_num = single_heading.group(1), single_issue.group(3)
+                if heading_num.lstrip("0") != issue_num.lstrip("0"):
+                    violations.append(f"line {heading[0]}: heading Ticket #{heading_num} must match 'Ticket:' Issue #{issue_num}")
         if has_tickets and "Base and Authorization" in seen_hdr and not has_joint:
             violations.append("missing: required item '- Joint Delivery:' in 'Base and Authorization:' for co-dispatch brief")
         elif has_joint and not has_tickets:
@@ -401,15 +440,27 @@ def validate_brief(text: str) -> tuple[str | None, list[str], list[str]]:
                 violations.append(f"line {ba_vals['Test-infra Ticket'][0]}: '- Test-infra Ticket:' is incompatible with co-dispatch")
             if "Visual Baseline" in scope:
                 violations.append(f"line {scope['Visual Baseline'][0]}: '- Visual Baseline:' is incompatible with co-dispatch")
-        if "Review Mode" in models:
-            rm_ln, rm_val, rm_cont = models["Review Mode"]
+        review_mode = models.get("Review Mode")
+        if review_mode:
+            rm_ln, rm_val, rm_cont = review_mode
             if rm_val == "standard-dual" and "Review B" not in models:
                 violations.append("missing: required item '- Review B:' in '## Subagent Models' for 'Review Mode: standard-dual'")
             elif rm_val == "degraded-single" and "Review B" in models:
                 violations.append(f"line {models['Review B'][0]}: '- Review B:' is forbidden in '## Subagent Models' under 'Review Mode: degraded-single'")
             elif rm_val not in {"standard-dual", "degraded-single"} and (rm_val or rm_cont) and not any(ln == rm_ln for ln, _ in placeholders):
                 violations.append(f"line {rm_ln}: invalid 'Review Mode:' value '{rm_val}' (expected 'standard-dual' or 'degraded-single')")
-        is_visual = (heading is not None and bool(VISUAL_HEADING_RE.match(heading[1]))) or "Capture Evidence" in scope or "Visual Baseline" in scope or any(v in models for v in VIEWER_LABELS)
+        routes: dict[str, tuple[str, str] | None] = {}
+        for label, (line_no, value, _) in models.items():
+            if label != "Review Mode":
+                routes[label] = parse_route(label, line_no, value, violations)
+        if review_mode and review_mode[1] == "standard-dual":
+            review_a = routes.get("Review A")
+            if review_a is not None and review_a == routes.get("Review B"):
+                violations.append(f"line {models['Review B'][0]}: '- Review A:' and '- Review B:' use the same providerInstanceId and model")
+        is_visual = (
+            visual or (heading is not None and bool(VISUAL_HEADING_RE.match(heading[1])))
+            or "Capture Evidence" in scope or "Visual Baseline" in scope or any(v in models for v in VIEWER_LABELS)
+        )
         if is_visual and "Subagent Models" in seen_secs:
             violations.extend(f"missing: required visual item '- {v}:' in '## Subagent Models'" for v in VIEWER_LABELS if v not in models)
     elif variant == "runner":
@@ -421,14 +472,15 @@ def validate_brief(text: str) -> tuple[str | None, list[str], list[str]]:
         if "Resource Lock" in exec_vals:
             rl_ln, rl_val, rl_cont = exec_vals["Resource Lock"]
             rl_norm = rl_val.lstrip("-• ").strip().lower()
-            if (not rl_val and rl_cont) or (rl_val and not PLACEHOLDER_RE.search(rl_val) and rl_norm in {"", *EMPTY_LOCK_TOKENS}):
+            if (not rl_val and rl_cont) or (rl_val and not PLACEHOLDER_RE.search(rl_val) and rl_norm in {"", *EMPTY_VALUE_TOKENS}):
                 violations.append(f"line {rl_ln}: '- Resource Lock:' must name a concrete exclusive lock (not '{rl_val or '<fenced-only>'}')")
 
     warnings = [f"WARN: {variant} brief length is {len(text)} chars (exceeds {LENGTH_LIMIT}-char guideline)"] if spec.length_warn and len(text) > LENGTH_LIMIT else []
     return variant, violations, warnings
 
 def main() -> None:
-    ap = BriefArgParser(prog="check-brief.py", usage="check-brief.py [file]", allow_abbrev=False)
+    ap = BriefArgParser(prog="check-brief.py", usage="check-brief.py [--visual] [file]", allow_abbrev=False)
+    ap.add_argument("--visual", action="store_true", help="require both Viewer routes in a Code Train Brief")
     ap.add_argument("file", nargs="?")
     ns = ap.parse_args()
     try:
@@ -436,7 +488,7 @@ def main() -> None:
     except OSError as exc:
         sys.exit(f"check-brief.py: cannot read input: {exc.strerror}")
     text = raw.decode("utf-8", errors="replace")
-    variant, violations, warnings = validate_brief(text)
+    variant, violations, warnings = validate_brief(text, visual=ns.visual)
     if violations:
         print("\n".join([*warnings, *violations, f"FAIL: {len(violations)} violation(s); do not dispatch"]))
         sys.exit(1)

@@ -19,7 +19,9 @@ Apply these Dispatch Brief fields and Tower notices as follows.
 | `Investigation Scope` | Use this as the initial allowed file list. Include Tower-approved additions. |
 | `[Lightweight Check]` | A same-PR check carries forward its reviewed anchor and consumes no new review round. |
 | `[Tower Closeout Approval]` | On an assigned `R2-closeout`, recheck the approved fix on the original blocking route. |
-| `Tickets:` + `Joint Delivery:` | Read both member Tickets and verify each plus their interaction; apply the authorized 2-Ticket Co-dispatch exemption under Review Scope and Scoring below. |
+| `Tickets:` + `Joint Delivery:` | Read both member Tickets and verify each plus their interaction. Apply the split-Ticket and budget rules below. |
+
+Use the supplied budget trial, when present, under [Shared Review Trial](../pr-budget.md#shared-review-trial).
 
 Read each Ticket's goal, acceptance criteria and comments (`Ticket:` or both URLs in `Tickets:`) via `read_issue`
 ([Issue Reads](../dispatch-reference.md#ticket-selection-branches)).
@@ -32,13 +34,6 @@ Return `[Blocking]` with the concrete reason if the checkout is wrong, the SHAs 
   duplicate implementations bypassing an existing interface, and unnecessary code. Also flag debug leftovers and
   restatement comments newly introduced by this diff (applying in both `standard-dual` and `degraded-single`). Check
   the purpose and coverage of new tests and whether an oversized PR is necessary or can be split without losing value.
-  Mark `[Blocking]` a diff that delivers two outcomes the user could accept separately, whatever the Ticket
-  says, and name both (unless explicit user single-delivery authorization or a valid Brief `Joint Delivery:`
-  authorization for those exact 2 co-dispatched Tickets already covers both outcomes — never exempting intra-Ticket
-  bundling, an unapproved third outcome, quality defects or out-of-scope edits). An
-  Integration Branch closeout PR is exempt. Tower may overrule an erroneous split-Ticket block after diff inspection
-  under [Split-Ticket Overrule](../pr-closeout-exceptions.md#split-ticket-overrule), preserving the Reviewer's
-  original report verbatim and recomputing only that finding's deduction and cap.
 
   Only when the target repository's root docs declare progressive disclosure or single-source constraints,
   check whether the diff writes low-frequency details back into an entry file or duplicates an existing
@@ -47,9 +42,17 @@ Return `[Blocking]` with the concrete reason if the checkout is wrong, the SHAs 
   and `[Suggestion]` for other structural bloat.
 - **R2 or `R2-closeout`.** Recheck only the open IDs and defects introduced since the prior round. Keep original IDs.
 - **`[Blocking]`.** Show the supported path, triggering input and observable consequence. Also flag edits outside
-  scope, unauthorized one-off acceptance tests, confirmed test quota breaches, or unnecessarily large PRs that
-  must be split. Missing new tests, minor overhead, out-of-scope assumptions and unrequested compatibility alone
-  do not block.
+  scope, unauthorized one-off acceptance tests, confirmed test quota breaches and hard PR budget violations.
+  Missing new tests, minor overhead, out-of-scope assumptions and unrequested compatibility alone do not block.
+- **Split-Ticket `[Blocking]`.** Name two delivery boundaries that can each be merged and accepted independently.
+  Cite the coupling seams in the diff and show how each separate delivery preserves their contracts and behavior.
+  Use `[Suggestion]` for a proposed split without that evidence. Honor explicit single-delivery authorization in
+  the Dispatch Brief or directly from the user for the scope it names. Check the recorded decision when the Brief
+  points to it. A valid Brief `Joint Delivery:` authorization protects the exact member pairing, never exempting
+  intra-Ticket bundling or an unauthorized third outcome. These authorizations bar split-Ticket blockers on the
+  covered delivery. Quality, scope and PR budget checks still apply. The split-Ticket rule exempts Integration
+  Branch closeout PRs. See
+  [Split-Ticket Overrule](../pr-closeout-exceptions.md#split-ticket-overrule) for disputed findings.
 - **`[Excessive Defense]`.** Identify new validation, fallbacks, retries or null checks without real triggers,
   and tests that duplicate coverage or lock implementation details. Cite the existing coverage or show what
   implementation detail the test locks. Follow the
@@ -63,19 +66,10 @@ outside the diff.
 ## Scoring (1–10)
 
 Code quality determines `quality_score`; line and test budgets set `SCORE_CAP` and hard blocks only (short diffs
-earn no automatic high score, and `≤ 350` lines is not required for `9–10/10`). Run the
-[PR budget script](../../scripts/check-pr-budget.sh) on the reviewed SHA pair (`repo`, `base_sha`, `head_sha`) for
-size, deletion rules and authorization exceptions:
-
-```sh
-"<skill-dir>/scripts/check-pr-budget.sh" --repo "$repo" --mode trial "$base_sha" "$head_sha"
-```
-
-Add `--allow-tests` only if the Dispatch Brief's base and authorization field explicitly contains
-`Test-infra Ticket: tests allowed` (covering test-infrastructure Tickets and user-approved batch integration test
-Tickets; `OVER_1000_MUST_SPLIT` still applies). Pass `--confirm-necessary` only if Tower has already authorized it
-in the review inputs, and `--integration-closeout` only for the full Integration Branch closeout diff per
-[PR Operations](../pr-ops.md). Read `VERDICT`, `SCORE_CAP` and any `WARN` field. Supply static Evidence for items
+earn no automatic high score, and `≤ 350` lines is not required for `9–10/10`). Use the trial for the reviewed SHA
+pair under [Shared Review Trial](../pr-budget.md#shared-review-trial) and apply
+[Verdicts and Flags](../pr-budget.md#verdicts-and-flags) using the Dispatch Brief and any Tower ruling. Read `VERDICT`,
+`SCORE_CAP` and any `WARN` field. Supply static Evidence for items
 requiring judgment, including whether an oversized change can be split into independent deliveries without loss.
 Check authorization for one-off acceptance tests even within quota. When `WARN_TEST_QUOTA` triggers, mark
 `[Blocking]` if the added tests are one-off acceptance scripts or lock implementation details; otherwise allow
@@ -101,12 +95,11 @@ deducts `0`), tying every deduction to a concrete `finding ID` and `file:line` (
   and `-3` (on `0–3` dimensions) for a broken contract, missed criterion, or severe architectural violation. Every
   deduction must cite an in-scope `finding ID` and `file:line`; deduct across multiple dimensions for one finding
   only when it causes distinct observable harm in each.
-- **Blockers, splittable diffs and final score.** Let `quality_score = max(1, sum)`. Any open in-scope `[Blocking]`
-  finding caps `quality_score` at `≤ 6`. If a diff bundles separable outcomes or can be split into independent
-  deliveries without loss (outside the authorized 2-Ticket Co-dispatch exemption in Review Scope above), supply static
-  Evidence, mark `[Blocking]`, and cap `quality_score` at `≤ 6` (`≤ 4` for splittable `> 1000`-line PRs); indivisible
-  diffs take no size deduction or `[Blocking]` from line count alone. Under `WARN_500_SPLIT_CHECK` (`501–1000` lines),
-  an authorized Co-dispatch PR keeps that exemption and is scored on code quality under the script's `8/10`
+- **Blockers and final score.** Let `quality_score = max(1, sum)`. Any open in-scope `[Blocking]` finding caps
+  `quality_score` at `≤ 6`. Apply split-Ticket caps only to findings that qualify under
+  [Review Scope and Severity](#review-scope-and-severity). A qualifying split-Ticket blocker on a `> 1000`-line PR
+  caps `quality_score` at `≤ 4`. Under `WARN_500_SPLIT_CHECK` (`501–1000` lines),
+  an authorized Co-dispatch PR is scored on code quality under the script's `8/10`
   `SCORE_CAP` so clean joint diffs clear `≥ 7/10` for Tower discretionary release (above `1000` lines, Co-dispatch has
   no exemption and still blocks for silent De-bundle).
   Emit one `Score: <1–10>/10` computed as `min(quality_score, SCORE_CAP)` from the script output (budget ceiling
@@ -133,6 +126,6 @@ Verdict: <Pass or Blocked with finding IDs>
 ```
 
 In R2 and `R2-closeout`, report `<ID>: Resolved` or `<ID>: Unresolved (<reason>)` for each assigned ID and continue
-numbering for new incremental findings. Rerun the budget check at `head SHA`, restore points for `Resolved`
+numbering for new incremental findings. Apply the trial for this round's `head SHA`, restore points for `Resolved`
 findings, deduct only for `Unresolved` or new `In scope: yes` IDs (`file:line`), and emit the updated `Score` and
 `Verdict`.

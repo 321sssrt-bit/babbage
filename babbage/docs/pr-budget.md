@@ -9,6 +9,22 @@ and the exit code that decides whether work proceeds. Tower's pre-dispatch decis
 Ticket estimated at `351–1000` lines never overrides [check-pr-budget.sh](../scripts/check-pr-budget.sh)'s
 independent evaluation of the actual diff (code, tests, assets and deletions).
 
+## Shared Review Trial
+
+Before dispatching reviews, the Coder runs one trial per distinct input and gives every route the same internal
+record. Use `"<skill-dir>/scripts/check-pr-budget.sh" --repo <repo> --mode trial <base> <head>` with the flags below.
+Record the repository, full base, head and unique merge-base SHAs, mode and flags, script version, effective rules,
+exit status and complete output line (`VERDICT`, `SCORE_CAP`, any `WARN` and counts).
+
+Reviewers may reuse a valid trial from that record only for the same repository, `(base, head)` and merge-base,
+with identical mode, authorization flags, script version and effective rules (including applicable Git diff settings).
+Run a fresh trial if the record is missing, invalid or cannot be matched, including after a SHA or rule change.
+Apply the verdict and cap independently and inspect the diff for judgment calls. The Coder and Tower still run their
+own `--mode enforce` checks under [Coder step 3](roles/coder.md#3-pr-budget-and-final-gate) and
+[Closeout Checks](pr-closeout.md#closeout-checks).
+
+## Verdicts and Flags
+
 - **`WARN_500_SPLIT_CHECK` (exits zero, `SCORE_CAP <= 8/10`).** Soft size-warning tier for `501–1000` handwritten
   code lines (`code_budget`). Check the cost of splitting the work; the Code Train records its split-cost rationale
   in the [Closeout Report](roles/coder-closeout.md#closeout-report). If a single-Ticket diff can be split without

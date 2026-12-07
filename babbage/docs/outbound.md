@@ -53,8 +53,8 @@ printf 'Gate: pass\n' >> body.md                   # edited after the pass
 # Before git push, pull_request_create (which pushes) or pull_request_update, also pass --diff below.
 ```
 
-Before every `git push`, `pull_request_create` or `pull_request_update` (including Lightweight Check and takeover
-edits), run the full-range `--diff` scan below.
+Before every `git push`, `pull_request_create` or `pull_request_update`, require the full-range `--diff` pass below.
+For an existing PR update that edits only metadata, see [History Scan Reuse](#history-scan-reuse).
 
 ## Source and History Outbound Scan
 
@@ -77,5 +77,17 @@ exit `65` (pass an explicit base commit).
   diagnostics print only category, repo-relative path, new-file line number (`0` for added paths) and masked text.
 - **Handling hits.** Before pushing, stop on any nonzero exit, remove leaked values from affected commits in
   `M..head` (or add `outbound-ok: private-ip|local-host` only for intentional non-secret fixtures), and rerun on
-  final `HEAD` (plus Final Gate if code changed). At Tower closeout, require exit `0` before release; on a hit,
-  return the PR to the Train to clean history and reverify (on exit `65`, resolve the base ref and rerun).
+  final `HEAD` (plus Final Gate if code changed). At Tower closeout, run a fresh scan and require exit `0` before
+  release. On a hit, return the PR to the Train to clean history and reverify. On exit `65`, resolve the base ref
+  and rerun.
+
+### History Scan Reuse
+
+A `pull_request_update` that only edits existing PR metadata (such as title, body or labels) may reuse a recorded
+exit-`0` history scan for the same repository and live `(base, head)` SHAs, with the same unique merge-base,
+scanner version and effective source rules. Confirm the live refs before writing. Rule inputs include Git settings
+that affect the scan, the local routing table and the scanner's home, username and hostname inputs.
+Keep the scan evidence internal.
+Run a fresh full-range scan if the prior pass is unavailable or any input changed or cannot be confirmed.
+Always sanitize and scan the exact changed text under [Outbound Check](#outbound-check). Pushes, PR creation,
+updates that rebase or publish code, and Tower release each require a fresh history scan.

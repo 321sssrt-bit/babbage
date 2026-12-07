@@ -55,17 +55,8 @@ under [Failures and Exceptions](pr-ops-branches-recovery.md#failures-and-excepti
   proves remote CI is absent.
 - **Required checks pending.** Bind `watch_pull_request` and end the turn. Reclassify the current head on wake,
   including any remaining non-required CI.
-- **Only non-required CI pending.** Because non-required passes do not wake `watch_pull_request`, schedule one-shot
-  `schedule_task` 60 seconds ahead bound to this Tower (`bindToCurrentThread: true`, `freshSession: false`) with PR
-  URL, expected head SHA and a unique recheck token, then attach `watch_pull_request` and end the turn. Treat unseen
-  configured CI as pending according to whether it is required.
-
-Keep at most one timer per PR; record its ID, token, head SHA and timed recheck count on the In-Flight Board. On wake,
-ignore non-matching callbacks, then read current head and CI. If the head changed, clear the old wait and reclassify.
-On a matching timed recheck, clear the fired timer, increment the count and, if only non-required CI remains pending,
-schedule the next one-shot recheck (up to three per head). Watch wakes keep the timer and count while the same wait
-applies; cancel the timer if required checks become pending. If non-required CI stays pending after three rechecks or
-scheduling is unavailable, stop automatic release and hand Evidence to the user.
+- **Only non-required CI pending.** Follow [Optional CI Backoff](pr-ops-branches-recovery.md#optional-ci-backoff).
+  Treat unseen configured CI as pending according to whether it is required.
 
 When leaving a CI wait, call `unwatch_pull_request` and cancel any outstanding timer with
 `delete_scheduled_task` before proceeding. Clear the wait on success, failure, escalation, brake, stop,
@@ -82,14 +73,16 @@ For failed checks, post-PR repairs, local final gate exceptions, or GitHub rate 
 
 On entering `PR-only Brake` or `Stopped`, immediately inspect all open batch PRs via `pull_request_list` /
 `pull_request_read` (incl. queued/auto-merge), disable auto-merge and dequeue affected PRs via GitHub CLI/API, call
-`unwatch_pull_request`, cancel CI recheck timers, and report any dequeue failure.
+`unwatch_pull_request`, cancel CI recheck timers, and report any dequeue failure. Reconcile
+[Train monitoring](handover.md#5-bounded-train-monitoring) for the new batch state.
 
 - **Stopped.** Halt dispatch and merges immediately. For every running `Runner Train`, send the `Stopped` notice via
   `t3_thread_send` (`mode: "auto"` to steer an active monitoring turn immediately, or queue if idle) and require each
   Runner to confirm job exit and `Resource Release` before releasing its lock. Resume only on user instruction.
 - **PR-only Brake.** Block merges only (dispatch boundaries unchanged). Mark every open batch PR
-  `Braked: Awaiting Merge` (ready) or `Braked: Awaiting CI` (unfinished); keep watches/timers off and update readiness
-  on later reads.
+  `Braked: Awaiting Merge` (ready) or `Braked: Awaiting CI` (unfinished). Keep PR watches and CI timers off and update
+  readiness on later reads.
 
-Only user instructions lift the brake or stop. On resume, reclassify CI at the current head carrying forward its
-recheck count. Earlier Train reports update observations only.
+Only user instructions lift the brake or stop. On resume, reclassify CI at the current head and restore its full
+[optional CI wait state](pr-ops-branches-recovery.md#optional-ci-backoff) if the head is unchanged.
+Earlier Train reports update observations only.

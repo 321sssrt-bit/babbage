@@ -5,16 +5,17 @@
 - Read the local table at `${XDG_CONFIG_HOME:-$HOME/.config}/babbage/routing.md`. If the target repository's
   optional `AGENTS.md` or `CONTRIBUTING.md` points to an override such as `docs/agents/babbage-routing.md`,
   apply it by slot. An override specifies only a Model Family or model short name and an effort policy. Tower
-  matches a local instance. The local table supplies the review mode.
+  resolves the request under section 2. The local table supplies the review mode.
 - Before the first Train in each wave or a direct subagent dispatch, reread the local table from disk. Run
   `git fetch origin <default-branch>` and read the override (and its root-doc pointer, following
   [Preflight Edge Cases](dispatch-reference.md#preflight-edge-cases) for Git symlink reads and `AGENTS.md`
-  context reuse) from that remote ref. Check Model Family diversity after merging the tables. Reuse the result for
-  the same role within a wave. Reread and recheck for a new role or a user routing change. For a read-only
-  Retrospective, use an existing remote ref or `HEAD` without fetching, and record the ref and SHA.
+  context reuse) from that remote ref. Check Model Family diversity after merging the tables. Reuse the effective
+  configuration for the same role within a wave. Reread and recheck for a new role or a user routing change.
+  For a read-only Retrospective, use an existing remote ref or `HEAD` without fetching, and record the ref and SHA.
 - Trains, including Read-only, Sweeper and Runner Trains, take every subagent model, including any substitute, only from
-  the Dispatch Brief's `## Subagent Models` and never read the local table. On a missing entry, a Train stops and
-  reports to Tower.
+  the effective Dispatch Brief's `## Subagent Models` and never read the local table. On a missing entry, a Train
+  stops the affected dispatch and reports to Tower for a
+  [Brief Amendment](roles/coder-exceptions.md#single-slot-brief-amendment) when supported.
 
 ### Code Slot Lookup
 
@@ -36,12 +37,21 @@ declarations specifying `Visual Car`), `Code: Frontend` for a client or frontend
 other Code Train.
 
 For a `Runner Train`, use the optional `Runner` slot when present in the six-column local table or three-column
-repository override; when omitted, inherit the effective `Code: Backend` slot. If an explicit `Runner` configuration
-is unavailable, malformed or conflicts, stop and report the routing error under section 2 instead of silently falling
-back. No new built-in Track is added for `Runner Train`.
+repository override. When omitted, inherit the effective `Code: Backend` slot. Apply preflight to an explicit
+`Runner` row as configured, including when it is unavailable, malformed or conflicting.
 
-If neither source provides a usable table or a required slot is missing, stop at preflight and ask the user to run
-`/babbage-setup` (`$babbage-setup` in Codex).
+### Required Slots and Table Health
+
+- **Table health.** Summarize defects across the local table and applicable override, marking unchecked availability
+  as unverified. Report missing built-in rows, malformed or conflicting rows and unavailable routes found in the
+  cached capabilities. Stop routing for the affected scope if shared configuration cannot be resolved, such as a
+  missing or unreadable local table, an invalid review-mode header needed by a Code Train or an override error that
+  cannot be attributed to a slot. Ask the user to run `/babbage-setup` (`$babbage-setup` in Codex).
+- **Required slots.** For each candidate, resolve its Train slot and the subagent slots required by its Brief and
+  effective review mode, including visual roles when applicable. For a direct dispatch, resolve the assigned role.
+  Apply Code Slot Lookup, review fallback, effort, diversity and permissions under sections 2–4. If a required route
+  is missing, ambiguous or unavailable after these rules, stop that assignment before launch and ask the user to
+  resolve the slot through setup. For Tickets, apply [Routing Holds](dispatch-reference.md#ticket-selection-branches).
 
 ## 2. Local Execution and Availability
 
@@ -58,8 +68,9 @@ Reserve `t3_environment_links`, other machines and `scratch` for work outside th
    Reuse that cached result across waves in the same generation; recheck only when the cache does not cover a new role
    or model, or after a dispatch error (within host limits). Search by short name only if `omittedModels > 0` hides the
    target.
-2. If an instance or model is unavailable, an override matches multiple channels or effort bounds conflict,
-   list the candidates or conflicts and stop for the user's decision.
+2. For a configured pool or multiple matches from a repository override or temporary model request, use
+   [Account Pools](#account-pools). Report unavailable routes and effort conflicts under
+   [Required Slots and Table Health](#required-slots-and-table-health).
 3. Set `instanceId`, `model` and `options` explicitly in the top-level Train's `modelSelection`. Set
    `providerInstanceId`, `model` and `options` explicitly in the subagent's `target`. Use exact model IDs.
 
@@ -73,10 +84,44 @@ Reserve `t3_environment_links`, other machines and `scratch` for work outside th
   subagents, and only when the parent session's runtime mode is at least `auto` (otherwise omit it to inherit).
 - When routing includes `antigravity`, run Tower at `full-access` so top-level Trains inherit `full-access`.
   The `auto` mode is unsupported by `antigravity` and downgrades on inheritance, causing repeated approval prompts.
-  If `pendingApproval` is nonempty or Auto-Review denies an operation, use `task_cancel` and redispatch once with a
-  permission-compatible substitute that meets the role's Model Family requirements.
+  If `pendingApproval` is nonempty or Auto-Review denies an operation, verify the task under
+  [Runtime Provider Failure](#runtime-provider-failure), then cancel the affected delegate and redispatch once
+  with an authorized permission-compatible substitute that meets the role's Model Family requirements.
 - If Tower or the Train runs below `full-access`, skip `antigravity` slots. Select a permission-compatible substitute
-  that meets the role's Model Family requirements. If none is eligible, stop at preflight for the user's decision.
+  that meets the role's Model Family requirements. If none is eligible, mark the affected slot unavailable.
+
+### Account Pools
+
+**Declaration.** In the six-column local table, mark each member's Slot as `Pool: <slot>`, using the exact slot
+name after the prefix. Declare at least two rows with distinct Instance IDs and the same exact Model ID and
+Model Family. Use one row per instance of the same provider/account type and driver, with separate account quotas.
+Each row supplies its own effort and Extra Options. Keep the usual unprefixed row for a single instance.
+A slot can have one pool or one unprefixed row. Only active slots can be pooled.
+Pool membership comes from the local table. Repository overrides keep their three-column format.
+
+**Matching.** Use the effective slot's pool for its configured model. Run ordinary model matching for a repository
+override or a temporary model request. Multiple matches qualify for round-robin only when all
+matched instance/model pairs belong to the same configured pool for that slot. Otherwise list the matches and ask the
+user to choose. Check this before filtering cooling accounts. Respect an explicitly named instance as a pin.
+An inherited slot uses the source slot's pool and cursor. Count a pool as one Model Family in all diversity checks.
+
+**Dispatch.** Check that pool members use the same driver in local capabilities. Start at the first member in
+table order, or just after the last assigned member for that pool, wrapping at the end. Validate candidates under
+sections 2–4, including exact model, runtime mode, effort and options. Skip ineligible or cooling members.
+Serialize assignment for the same pool and advance on an accepted launch, including concrete subagent selections
+in an accepted Train's Brief. Read-only checks leave the cursor
+untouched. Put only the selected concrete route in tool calls and each Brief entry. Trains report quota evidence
+to Tower and keep using the Brief contract.
+
+**Cooldown.** When provider evidence identifies the account instance and confirms its quota is exhausted, record
+that Instance ID in Tower's local cooldown state. A generic 429, timeout, permission failure or model outage alone
+is insufficient. Skip the instance across pool selections. For a request pinned to it, stop and report the cooldown.
+Re-admit it on the next dispatch at or after the verified reset time, or earlier on provider or user confirmation
+of recovery. If the reset is unknown, wait for confirmation of recovery. For an unpinned request, the next eligible
+member can be used after a confirmed rejection under [Runtime Provider Failure](#runtime-provider-failure).
+Apply reports from accepted work to future selections.
+If no member is eligible, report the affected slot and its blocking reasons. Continuing on another model requires
+the user's decision. Transfer cooldown and rotation state under [Tower Handover](handover.md#2-outgoing-tower).
 
 ## 3. Table Header and Dynamic Effort
 
@@ -85,9 +130,9 @@ Use one standalone `Review Mode: standard-dual` or `Review Mode: degraded-single
 most one, matching the table format with a non-empty `Model Family`) is accepted in either the six-column local table
 or a three-column repository override; omitting it inherits effective `Code: Backend`. An existing valid `Hygiene`
 row (at most one, matching the table format) in the six-column local table or a three-column repository override is
-accepted as historical and ignored during dispatch (no unknown-slot error, availability check or reconfiguration
-trigger), while duplicates, malformed rows, missing required slots and other unknown slots remain structural errors
-and private values in that row stay covered by [Outbound Check](outbound.md).
+accepted as historical and ignored during dispatch. Its private values stay covered by [Outbound Check](outbound.md).
+Report duplicates, malformed rows, missing built-in slots and unknown slots under
+[Required Slots and Table Health](#required-slots-and-table-health).
 
 - The common effort ladder is `low < medium < high < xhigh < max < ultra`. The highest `claudeAgent` level maps to
   `ultrathink`. Use the Train's baseline effort. If a complexity adjustment is authorized, respect the row's
@@ -98,10 +143,9 @@ and private values in that row stay covered by [Outbound Check](outbound.md).
   during PR takeover, treat relative effort as `none`. Apply the common effort ladder above directly for routine
   dispatch; read [Effort Notation](routing-guide.md#effort-notation) only on effort-notation ambiguity or when
   configuring or changing routing.
-- Clamp the target effort to the row's floor and ceiling. Eligible levels are those the model supports within
-  the ceiling, inclusive. Take the closest eligible level at or below the target. If all eligible levels are
-  higher than the target, use the lowest eligible level. Stop for the user's decision if there are no eligible
-  levels or the result falls below the floor.
+- First filter the model's supported effort levels to the row's inclusive `[floor, ceiling]` interval. An omitted
+  bound leaves that end of the ladder unrestricted. Choose the eligible level closest to the target on the ladder,
+  preferring the lower level on a tie. A route with no supported level in the interval is unavailable.
   Map the resulting effort to the instance's option key, such as `reasoningEffort`, `effort`, `thought_level` or
   `thinking`. Merge it with the Extra Options JSON and include the final `options` in the Dispatch Brief.
 
@@ -112,7 +156,33 @@ unless resolving an unfamiliar Model Family from a repository override, handling
 routing ([Routing Guide](routing-guide.md#1-model-family-diversity-and-review-mode)).
 
 - In `standard-dual`, start with `Review Primary 1` and `Review Primary 2`. Use `Review Fallback` in place of
-  a primary that shares a Model Family with the Code Train or a selected reviewer, or is skipped under section 2.
-  If the two reviewers still cannot differ from the Code Train and each other, stop for the user to adjust routing.
+  a primary that shares a Model Family with the Code Train or a selected reviewer, or is skipped under
+  [Cross-driver Tool Approval Limits](#cross-driver-tool-approval-limits).
+  If the two reviewers still cannot differ from the Code Train and each other, that review assignment is unavailable.
 - In `degraded-single`, select one primary reviewer with a different Model Family from the Code Train and a
-  compatible runtime mode. If no route qualifies, stop for the user to adjust routing.
+  compatible runtime mode. If no route qualifies, that review assignment is unavailable.
+
+## Runtime Provider Failure
+
+Apply on 429, transient unavailability, interrupted responses and delegates that settle without a usable final
+report. First read back the exact attempt. For a Train launch, reconcile under
+[Train Launch](dispatch-reference.md#train-launch). For a delegate, use its returned task outcome and
+`t3_thread_read` on the known child, or inspect the parent run activity to recover its identity when the call
+reply was lost. Check the role, input SHA and report, including one delivered after an initial error. A missing
+callback, short response or search miss alone leaves acceptance uncertain.
+
+| Readback | Action |
+| --- | --- |
+| Usable role report at the assigned SHA | Keep it and follow the role's normal outcome, including low review scores, blockers, visual findings and failing gate commands. |
+| Confirmed pre-start rejection, permission block, terminal provider/transport failure, or premature exit without a usable report | Recover the affected assignment. If its delegate is still pending, confirm cancellation by `taskId` before redispatch. |
+| Other active or waiting attempt, or still ambiguous | Retain the original assignment and hold dependent work. Let active work finish, or report unresolved delivery to Tower. |
+
+After a confirmed failure, retry the same route once for a transient error, or use one authorized substitute
+for that assignment. Check exact model, effort, supported options, permissions and role suitability before
+dispatch. Apply [Account Pools](#account-pools) to confirmed account quota exhaustion. For an accepted Train,
+reconcile and recover that thread before considering any replacement. For a Code Train delegate, use the
+effective Brief's route or its eligible `Review Fallback`; ask Tower for a
+[Single-Slot Brief Amendment](roles/coder-exceptions.md#single-slot-brief-amendment) when no authorized route
+qualifies. Respect the review mode and Model Family requirements against the Train and its sibling reviewer.
+If recovery fails, retain the evidence and report the affected assignment to Tower. Tower escalates when no
+authorized compatible route is available.

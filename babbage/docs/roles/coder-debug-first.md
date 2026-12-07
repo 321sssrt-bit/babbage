@@ -6,8 +6,13 @@ Use the investigation scope as the initial allowed file list and read within it 
 Add each Tower-approved path to the list and notify reviewers. Verify the Ticket's clues by reproducing
 the defect. Follow the target repository's Track declaration if it sets a different step order.
 
-1. Reproduce at `base SHA` in a clean worktree. If reproduction fails or the current `HEAD` no longer exhibits the
-   defect, report `HEAD`, the input and the observation to Tower, then end the task without opening a PR.
+1. Run the reported scenario at `base SHA` in a clean worktree.
+   - **Scenario ran without the symptom.** Report the executed SHA, input and observed behavior to Tower, then
+     end the task without opening a PR.
+   - **Scenario blocked before execution.** Restore prerequisites within the Brief's authorization and retry if
+     possible. If still blocked, report the SHA, input or command, missing prerequisite and observed error, and what
+     must be restored to retry. Pause until the scenario can run. See
+     [Investigation Closeout](../pr-closeout-exceptions.md#investigation-closeout).
 2. For a Visual Track or visible change, after reproducing the defect, dispatch `Viewer: Baseline Screenshot` at the
    same baseline and in the same scenario. Capture the baseline screenshots using the [Viewer Role](viewer.md).
 3. Prefer reusing an existing contract test or a temporary local assertion for a minimal failing reproduction.

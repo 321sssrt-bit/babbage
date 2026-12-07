@@ -24,6 +24,12 @@ that ancestor.
   and the base changes are preserved. After verifying the remote commit, push the rewritten branch with
   `git push --force-with-lease=<branch>:<expected-remote-sha>`.
 
+**Clean sync-only rebase.** When concurrent merges moved the base, record the old and new base/head pairs and gate
+result separately on the In-Flight Board if the rebase completed without conflicts, range-diff verifies the PR
+patch is unchanged, and the applicable Final Gate passes on the new head without fixes. This uses no PR repair
+batch. Keep spent review rounds and run the normal checks on the new head. Conflicts, changed patches or check
+failures introduced by the rebase put the attempt under the repair rules below. Apply those rules before any fixes.
+
 ### Integration Branches
 
 **Integration Branches** require explicit user designation. Confirm that the remote branch exists before the
@@ -78,7 +84,8 @@ first wave. If missing, get user confirmation before creating it from the remote
   Ticket whose PR merged into the Integration Branch and remains on it. Get user release pinned to the final
   head before merging (following [Partial Visual Tickets](#partial-visual-tickets) for unified full-page visual
   sign-off and skipping redundant re-capture). After the
-  merge, read each of those Tickets via `read_issue` and report any whose state category is not `closed`.
+  merge, read each Ticket via [Issue Reads](dispatch-reference.md#ticket-selection-branches) and report any whose
+  state category is not `closed`.
 
 ### Partial Visual Tickets
 
@@ -152,11 +159,36 @@ repository's `AGENTS.md` or `CONTRIBUTING.md` declares the bot blocking and spec
 exit for timeout or unavailability. Escalate either exit to the user.
 
 **Automatic repairs after opening the PR.** Allow at most two batches. Group CI errors and bot defects on the
-same head in one batch. Count each rebase for a stale base or conflicts as one batch. If the second batch still
-fails, or a semantic or architectural conflict arises, preserve the work in place and halt automatic repairs.
+same head in one batch. Count a rebase outside the [clean sync-only exemption](#base-divergence-and-rebase) as a
+repair batch, grouping any fixes for that attempt in the same batch. If the second batch still fails, or a semantic
+or architectural conflict arises, preserve the work in place and halt automatic repairs.
 If behavior changed and both review rounds are spent, only the [Adjudication](pr-closeout.md#adjudication)
 procedure can authorize closeout. Rebase, Lightweight Check and Tower handover all carry forward spent review
 rounds and repair batches.
+
+### Optional CI Backoff
+
+Use when only optional CI is pending. Keep `watch_pull_request` attached for PR events. Schedule a single
+one-shot `schedule_task` per PR (`bindToCurrentThread: true`, `freshSession: false`)
+because optional passes may leave the watch silent. Pass the PR URL, expected head SHA and a unique token. Record
+the active timer ID and token, head SHA, first optional-wait time, observed check progress and consecutive timed
+rechecks without progress on the In-Flight Board.
+
+- Ignore stale timer callbacks and clear a matching fired timer from the board. On a valid timer or watch wake,
+  read the live head and checks. Clear the old wait on a head change. If required checks become pending, cancel
+  the optional timer and keep the watch. Reclassify under [Remote CI decisions](pr-ops.md#remote-ci-decisions).
+  Follow [Failures and Exceptions](#failures-and-exceptions) on failure.
+- Start at `60s`. Progress means a configured check or status appears, an observed check starts running, or it
+  concludes on this head. Reset the no-progress count and return to `60s` on progress, including progress seen on a
+  watch wake. Compare observations by check or status identity. Repeated states and timestamp-only updates leave
+  the count unchanged on watch wakes. A timed recheck with the same pending state increments the count and doubles
+  the next delay up to `8m`. When rescheduling, retire the superseded timer's token and cancel it via
+  `delete_scheduled_task` before arming the replacement.
+- Stop automatic release and report Evidence if optional CI is still pending after `4` consecutive timed rechecks
+  without progress, at `30m` from the first optional wait on that head, or if scheduling is unavailable. Limit
+  timers to the time remaining before that deadline. Keep the same-head deadline, progress and count across pauses
+  and [Tower Handover](handover.md#2-outgoing-tower). Recreate a timer with a fresh token after reclassification.
+  Clean up under [Remote CI decisions](pr-ops.md#remote-ci-decisions).
 
 ### Rate Limits and Disconnects
 

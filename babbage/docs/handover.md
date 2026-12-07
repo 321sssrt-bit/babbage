@@ -1,6 +1,6 @@
 # Tower Handover
 
-Single source for Tower handover checkpoints, thresholds, transfer rules and degraded fallback polling.
+Single source for Tower handover checkpoints, thresholds, transfer rules and Train monitoring.
 Write the handover and Train notices in English. Use the user's language when presenting the new Tower link.
 
 ## 1. Checkpoints and Thresholds
@@ -38,14 +38,20 @@ The `Drain Set` belongs to the current generation only and never enters the hand
 
 1. Record temporary user instructions (such as a [Dispatch Concurrency](dispatch-reference.md#dispatch-concurrency)
    override) in the Project Ledger and mark them temporary. If no ledger exists, include them in the handover.
-2. Call `unwatch_pull_request` for each watched PR and cancel any outstanding CI recheck timers or `Pull Reports`
-   fallback poll with `delete_scheduled_task`. In `Pending Work`, transfer each pending PR's head SHA and timed
-   recheck count (including braked or stopped PRs whose waits were cleared), per-Train fallback poll no-progress
-   wakeup counts, any takeover hard-threshold note from section 1, unfinished
+2. Call `unwatch_pull_request` for each watched PR and cancel outstanding CI and Train monitoring timers with
+   `delete_scheduled_task`. In `Pending Work`, transfer each PR's
+   [optional CI wait state](pr-ops-branches-recovery.md#optional-ci-backoff)
+   (including braked or stopped PRs), per-Train progress markers, next check times and no-progress counts under
+   [Train Monitoring](#5-bounded-train-monitoring), any takeover hard-threshold note from section 1, unfinished
    [Supersede](pr-closeout-exceptions.md#supersede) or [De-bundle](pr-closeout-exceptions.md#de-bundle) steps, any
    `501–1000` Co-dispatch discretionary-release audit notes, and any Integration Branch
    [Seam Review](pr-ops-branches-recovery.md#integration-branches) state (cycles spent `0–2`, prior blocking IDs,
-   reviewed SHA and repair child Tickets, distinct from per-Train `PR Repair Batches Used`).
+   reviewed SHA and repair child Tickets, distinct from per-Train `PR Repair Batches Used`). Include unresolved
+   [Train Launch](dispatch-reference.md#train-launch) reservations, exact requests and keys, plus
+   [Brief Amendments](roles/coder-exceptions.md#single-slot-brief-amendment) and their acknowledgement state.
+   Fill `Routing Cooldowns` with each active Instance ID and its verified reset timestamp (UTC), or the
+   confirmation required if reset is unknown. Fill `Pool Cursors` with each pool's slot, exact Model ID and
+   last assigned Instance ID. Keep both fields in the internal handover.
 3. Use local `t3_thread_launch` with `workspaceStrategy: {type: "root"}` and a stable `clientRequestId` (keyed to
    outgoing Tower threadId and target generation) so retries after network jitter or uncertain delivery do not spawn
    duplicate Tower threads. Omit model and mode to inherit them. Always hand over into a fresh thread using the
@@ -56,7 +62,7 @@ The `Drain Set` belongs to the current generation only and never enters the hand
    `Pull Reports` when its `runtimeMode` is incompatible with that mode under
    [Cross-driver Tool Approval Limits](routing.md#cross-driver-tool-approval-limits) (such as an `auto` Train sending
    to a `full-access` Tower) or `Queue` otherwise. If launch fails, remain on duty, reevaluate waits under
-   [PR Operations](pr-ops.md#remote-ci-decisions) and any needed fallback poll in this Tower, and report it.
+   [PR Operations](pr-ops.md#remote-ci-decisions) and [Train Monitoring](#5-bounded-train-monitoring), and report it.
 4. For each unarchived Train whose `runtimeMode` is compatible with the new Tower (`Queue`), send the following notice
    via `t3_thread_send` with `mode: "queue"` and a stable `clientRequestId` (keyed to outgoing Tower threadId, target
    generation and Train threadId) so retries after network jitter or uncertain delivery do not duplicate notices.
@@ -78,6 +84,8 @@ Skill dir: <absolute path of the main skill directory>
 Generation: Gen <n>
 Outgoing Tower: <threadId and link>
 Tower Runtime Mode: <runtimeMode>
+Routing Cooldowns: <Instance ID + verified UTC reset or recovery confirmation required, per cooling account; or none>
+Pool Cursors: <slot + exact Model ID + last assigned Instance ID, per used pool; or none>
 Outgoing Towers (unarchived, from the In-Flight Board, then this Tower; repeat per Tower):
 - Tower: <threadId and link>
   Transferred Trains: <Trains not yet archived or reported to a later Tower, or none; for this Tower, every Train below>
@@ -112,8 +120,9 @@ In-Flight Board (unarchived Trains, repeat per Train):
   Pending Review SHA: <sha or none>
   Presented Visual SHA: <sha or none>
   PR Repair Batches Used: <0–2>
+  Clean Rebase Records: <old and new base/head pairs and gate results, or none>
 Active Direct Subagents: <taskIds with purposes, or none>
-Pending Work: <temporary instructions (incl. concurrency override), PR wait counts, per-Train poll counts, takeover hard-threshold note, unfinished Supersede or De-bundle steps, Seam Review state (cycles 0–2, prior IDs, reviewed SHA, repair Tickets; distinct from PR Repair Batches Used), blockers>
+Pending Work: <temporary instructions (incl. concurrency override), CI wait and Train monitoring state, takeover hard-threshold note, unfinished Supersede or De-bundle steps, Seam Review state (cycles 0–2, prior IDs, reviewed SHA, repair Tickets; distinct from PR Repair Batches Used), launch reservations and Brief amendments per step 2, blockers>
 ```
 
 ## 3. Retire the Outgoing Tower
@@ -127,7 +136,8 @@ Self-settle at the end of every turn as in section 2, step 5.
 
 ## 4. Incoming Tower
 
-1. Read only `SKILL.md`, this file and any listed Project Ledger. Verify this thread's `link` and `runtimeMode`
+1. Read only `SKILL.md`, this file and any listed Project Ledger at cold start. Open a reference only when an active
+   step requires it. Verify this thread's `link` and `runtimeMode`
    under [Thread Identity](dispatch-reference.md#thread-identity-self-check). Restore batch state, authorized scope,
    carried temporary user instructions (such as a concurrency override), target base, merged batch Tickets, each
    Train's state and `Outgoing Towers` on the In-Flight Board. Restore running and `FROZEN_DIRTY` `Runner Train`s
@@ -147,6 +157,12 @@ Self-settle at the end of every turn as in section 2, step 5.
    and mark any Train with an incompatible mode as `Pull Reports`. Read other reference docs and the routing table
    only on demand: when modes differ, fields are missing or conflicting, or you enter a concrete dispatch,
    closeout or recovery branch. Pull reports for all `Pull Reports` Trains with `t3_thread_read`.
+   Restore `Routing Cooldowns` and `Pool Cursors` before dispatch. Accept absent fields on older handovers as empty.
+   Follow [Account Pools](routing.md#account-pools) for cooldown expiry and confirmed recovery. On pool use, resume
+   its cursor when the current slot and Model ID still match and the last assigned member is still present.
+   Restore `PR Repair Batches Used` and `Clean Rebase Records` independently. Restore pending launch reservations and
+   amendment state from `Pending Work` before dispatch or release. Reconcile
+   the original request and Train acknowledgements before retrying either operation.
    Continue any brake or stop under [Global Brake and Stop](pr-ops.md#4-global-brake-and-stop).
    `Stopped` takes priority. Apply the current brake state to old reports. Require manual release for PRs
    with missing handover fields. Follow [PR Takeover](pr-takeover.md) for the authorization of taken-over PRs.
@@ -154,24 +170,31 @@ Self-settle at the end of every turn as in section 2, step 5.
    read it with `t3_thread_read`. If it is not running (`activeRunId` is null), unpin and settle it.
    Otherwise leave settling to its self-settle and unpinning to step 4.
 3. Batch-link all transferred PR URLs in one `link_pull_requests` call (checking `invalidUrls`; use
-   `link_pull_request` only for a single PR), then reread each PR's live head and CI via `pull_request_read` plus
-   required checks, annotations and commit statuses under [PR Operations](pr-ops.md#3-remote-ci-and-recovery).
+   `link_pull_request` only for a single PR). For a pending-decision PR whose next action requires a user or Tower
+   ruling (such as visual approval, adjudication or brake release for a ready PR), link only on takeover. Defer
+   full checks, annotations and commit statuses until the decision makes the PR actionable. For other PRs, reread
+   the live head and CI under [PR Operations](pr-ops.md#3-remote-ci-and-recovery). Before release, verify the current
+   head and full checks under that same rule.
    Use `list_thread_pull_requests` only to inspect this thread's linked PR list and last known cached state (never
    as a live end-of-work or CI/merge check). Remove one superseded or replaced PR link with `unlink_pull_request`
    — never bulk-unlink by state with `unlink_pull_requests` — and never treat unlinking as a substitute for
    `unwatch_pull_request` (which stops watching while keeping the link). Keep `link_issue` scoped to binding
-   member Tickets to their threads per [Closeout Checks](pr-closeout.md#closeout-checks), not replacing PR links
-   or `Closes`/`Refs` checks. Restore CI waits under [PR Operations](pr-ops.md#remote-ci-decisions) only during
-   `Continuous Advance`, carrying forward the transferred timed recheck count while the head is unchanged. Keep
-   watches and timers off while braked or stopped. For pending-decision PRs, link only. Follow
+   member Tickets to their threads per [Closeout Checks](pr-closeout.md#closeout-checks). For `read_issue`, follow
+   [Issue Reads](dispatch-reference.md#ticket-selection-branches) when converting a displayed Ticket reference
+   into a tool argument. Restore CI waits under [PR Operations](pr-ops.md#remote-ci-decisions) only during
+   `Continuous Advance`, carrying forward the optional CI wait state while the head is unchanged. Keep
+   watches and timers off while braked, stopped or pending a decision. Follow
    [Closeout Checks](pr-closeout.md#closeout-checks) and [Release](pr-closeout.md#release) as applicable.
 4. Recheck archival on takeover, after each Train report or Train closeout, and after an outgoing Tower forwards a
    direct subagent result. Drop each Train that is archived or has reported to this Tower from every
    `Outgoing Towers` entry. A `Pull Reports` Train counts as reported once this Tower pulls its thread with
-   `t3_thread_read` and confirms the report. Then read each listed Tower with `t3_thread_read`. If it is
-   running, wait for that run with `t3_thread_wait` and read it again. Once it is not running, unpin it if it is
-   still pinned. Archive it only when it is not running, its `pendingBackgroundTasks` is empty and its entry
-   lists no Trains, then remove its entry. Keep every other entry for the next recheck.
+   `t3_thread_read` and confirms the report. Recheck every listed Tower on takeover. On later triggers, read the
+   affected entries first with `t3_thread_read`. Include every Tower that listed a newly reported or archived Train
+   and the source Tower of a forwarded result. Then recheck other entries with no remaining Trains. Recheck all
+   entries if the affected ones cannot be identified. If a Tower is running, wait for that run with `t3_thread_wait` and
+   read it again. Once it is not running, unpin it if still pinned. Archive it only when it is not running, its
+   `pendingBackgroundTasks` is empty and its entry lists no Trains, then remove its entry. Keep other entries for
+   the next recheck.
    During takeover and archival rechecks, Tower may inspect undelivered queued messages (on this thread, outgoing
    Towers or transferred Trains) via `t3_queue` (`action: "list"` or `"read"`) for read-only diagnostics only — do
    not cancel a queued Train resend that matches the handover just to deduplicate it. Tower may also detect pending
@@ -194,29 +217,33 @@ Self-settle at the end of every turn as in section 2, step 5.
      `Pull Reports` reads (`t3_thread_read`). For optional structured readback and plain-text fallback when a
      transferred Train's run requested `outputSchema` (or lacked one or stopped abnormally), follow
      [Optional Structured Output](roles/common-discipline.md#optional-structured-output).
-5. After steps 1–4, if the batch is in `Continuous Advance` and any unarchived `Pull Reports` Train remains eligible
-   under [Bounded Fallback Poll](#5-bounded-fallback-poll-for-pull-reports-trains), recreate the bounded fallback poll.
+5. Reconcile [Train Monitoring](#5-bounded-train-monitoring) after steps 1–4.
 
-## 5. Bounded Fallback Poll for Pull Reports Trains
+## 5. Bounded Train Monitoring
 
-Schedule this fallback poll **only** when the batch is in `Continuous Advance` and at least one unarchived
-`Pull Reports` Train (including a running PR-less `Runner Train`) has no event wake source (for example, no open PR
-with an active `watch_pull_request` or CI wait). Never poll `Pull Reports` Trains with shell `sleep` or tight loops.
+Monitor unarchived Trains awaiting work or a report:
 
-- **Single deduplicated one-shot timer.** Hold at most one active `schedule_task` (`once` trigger, interval
-  `>= 30` minutes, `bindToCurrentThread: true`, `freshSession: false`) for all eligible Trains combined. Include a
-  unique poll token and the eligible Train thread IDs in the timer prompt, and record the task ID, token and each
-  eligible Train's consecutive no-progress wakeup count on the In-Flight Board. Ignore any callback whose token does
-  not match the active board entry or when polling no longer applies.
-- **Wake handling and bounded escalation.** On a matching wake, clear the fired timer from the board and pull each
-  eligible `Pull Reports` Train with `t3_thread_read`. For each pulled Train, if it progressed (new report, PR, head or
-  run activity), process it normally and reset its no-progress wakeup count to `0`; otherwise increment its count.
-  When a Train reaches `4` wakeups with no progress, stop polling that Train and escalate it to the user with its latest
-  state. If the batch stays in `Continuous Advance` and at least one eligible Train under the `4`-wakeup cap remains,
-  schedule the next one-shot poll (`>= 30` minutes ahead) with a new unique token.
-- **Cancellation and recreation.** Cancel the active poll immediately with `delete_scheduled_task` on handover,
-  `PR-only Brake`, `Stopped`, or when the last eligible `Pull Reports` Train under the `4`-wakeup cap resolves
-  (completes, archives, escalates or gains an event wake source). On handover, carry forward each eligible Train's
-  no-progress wakeup count in `Pending Work`; the incoming Tower recreates the poll on demand only if still eligible
-  and under the `4`-wakeup cap. Also recreate the poll on demand when the user lifts `PR-only Brake` or `Stopped`
-  back to `Continuous Advance` without a handover and an eligible Train under the `4`-wakeup cap still remains.
+- **`Pull Reports`.** In `Continuous Advance`, pull when no event wake source applies (such as a PR watch or CI timer).
+- **`Queue`.** Keep callbacks as primary delivery. Arm a silence check in `Continuous Advance` or `PR-only Brake`
+  while Tower expects a Train report, including for PR-less Trains. A PR watch covers PR events only. Measure silence
+  from launch or the last confirmed progress on the assignment. Exclude Trains waiting solely for CI, Tower or a user.
+
+Use one deduplicated one-shot `schedule_task` for both modes (`bindToCurrentThread: true`, `freshSession: false`).
+Reconcile after launch, on Tower wakes, after handover and on batch-state changes. Set a newly monitored assignment's
+first check `30m` after eligibility. Set the next check `30m` after a due read or later confirmed progress. Record each
+Train's progress marker, next check time and consecutive no-progress wakeups on the In-Flight Board. Keep the next check
+time for the same assignment through handover and pauses. Schedule the earliest future check after processing due reads.
+Put a unique token and the due Train IDs in the prompt and record the timer ID and token. Cancel a superseded timer
+before replacing it. Ignore stale tokens and clear a matching fired timer from the board.
+
+On reconciliation, including after a pause or handover, use `t3_thread_read` immediately on each still-eligible
+Train whose next check time is at or before now. Look for the expected run's report, PR, head or run activity.
+Process any usable report once by run and report identity, including
+a Queue report recovered before its callback arrives. Reset that Train's count on confirmed progress. If a Queue Train
+has settled or failed without its expected report, reconcile the exact attempt under
+[Runtime Provider Failure](routing.md#runtime-provider-failure). A missing callback alone leaves the assignment active.
+For a still-eligible Train, increment its count on a due check without progress. At `4` such checks, stop monitoring
+that Train and escalate its latest state. If scheduling is unavailable, report which Trains lack a silence check.
+
+Cancel the timer via `delete_scheduled_task` on handover, on `Stopped`, or when no eligible Train remains under the cap.
+Carry progress markers and counts through handover and pauses for the same assignment.

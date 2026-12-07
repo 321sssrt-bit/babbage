@@ -1,9 +1,7 @@
-# Closeout Exceptions: Supersede, De-bundle, Split-Ticket Overrule and Diff Evidence
+# Closeout Exceptions
 
-On-demand reference for [Train Closeout](pr-closeout.md) covering Ticket Supersede, silent Co-dispatch De-bundle,
-Split-Ticket Overrule and large-diff evidence delegation for adjudication. For regular closeout checks, release and
-environment cleanup, return to [Train Closeout](pr-closeout.md); for PR budget limits and exceptions, see
-[PR Budget](pr-budget.md).
+On-demand reference for [Train Closeout](pr-closeout.md) covering Ticket changes, review disputes, R2 freezes,
+debug-first reports and large-diff evidence. See [PR Budget](pr-budget.md) for PR size and test limits.
 
 ## Supersede
 
@@ -64,8 +62,9 @@ user for pure-engineering recovery:
 ## Split-Ticket Overrule
 
 After mandatory Ticket and `git diff` inspection under [Adjudication](pr-closeout.md#adjudication), Tower may directly
-overrule a Reviewer's split-Ticket `[Blocking]` finding if the diff is a single cohesive engineering closure, splitting
-carries real cost, or explicit user single-delivery authorization already covers both disputed outcomes.
+overrule a Reviewer's split-Ticket `[Blocking]` finding if it fails the
+[Reviewer criteria](roles/reviewer.md#review-scope-and-severity), the diff is a cohesive engineering closure or
+splitting carries real cost.
 
 - Preserve the Reviewer's original report verbatim. Record the reviewed SHA, concrete `head:path:line` evidence, the
   overruled finding ID and its deducted points in the adjudication record / In-Flight Board.
@@ -73,6 +72,27 @@ carries real cost, or explicit user single-delivery authorization already covers
   PR budget `SCORE_CAP` and the per-route `≥ 7/10` release threshold remain in force.
 - Notify the Train via `t3_thread_send` (`mode: "queue"`) with the ruling so it resumes and carries the preserved
   original report and recomputed score into closeout.
+
+## R2 Closeout Fix
+
+After an R2 freeze, `Tower Closeout Approval` covers one undisputed, deterministic, in-scope mechanical fix of
+at most 50 lines (51+ ineligible). Size and test budget violations are ineligible.
+
+Count added plus deleted lines in handwritten code and procedure documents in the fix diff from the frozen R2
+`HEAD` to the fix head. Exclude lockfiles and mechanically generated output. Check the proposed fix before approval
+and the actual diff before commit. The PR budget still applies to the full PR diff.
+
+Send the approval via `t3_thread_send` (`mode: "queue"`). Require one `R2-closeout` recheck on the original blocking
+route and update its final score.
+
+## Investigation Closeout
+
+- **Scenario ran without the symptom.** With a clean worktree and no commits, pass [Outbound Check](outbound.md),
+  comment via `comment_on_issue` with the observation and request user confirmation to close. Archive the Train and
+  report.
+- **Scenario blocked before execution.** Keep the Ticket open. Record the missing prerequisite, failed command or
+  input, observed error and retry condition with the blocked Train. Retry the reported scenario when the prerequisite
+  is available.
 
 ## Large-Diff Evidence
 
@@ -89,5 +109,5 @@ delegate read-only fact extraction instead of reading the full diff inline.
   findings.
 - **Tower retains authority and boundaries.** Tower reviews the extracted evidence, inspects source lines directly
   when anything is disputed or unclear, records the cited locations and makes the final ruling. Delegating evidence
-  extraction does not relax the 50-line `Tower Closeout Approval` cap, single original-route `R2-closeout`,
-  budget-waiver prohibition or user-escalation boundaries in [Adjudication](pr-closeout.md#adjudication).
+  extraction leaves the [R2 Closeout Fix](#r2-closeout-fix) and
+  [Adjudication](pr-closeout.md#adjudication) limits in force.
