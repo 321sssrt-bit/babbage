@@ -176,9 +176,8 @@ precedence:
   current wave to clear. A Train returned to active work (such as repair, rebase or `Lightweight Check`) counts as
   active again without aborting already-running Trains.
 - **User overrides and handover carry-forward.** The user may override the concurrency cap at any time in conversation
-  (for example, single-Train dispatch or a higher cap) or reset it to `3`. Carry any temporary override across
-  [Tower Handover](handover.md#2-outgoing-tower) using the temporary user instruction mechanism so the incoming Tower
-  restores it rather than silently reverting to `3`.
+  (for example, single-Train dispatch or a higher cap) or reset it to `3`. Carry temporary overrides in
+  `User Decisions` under [Tower Handover](handover.md#2-outgoing-tower).
 - **Guardrail precedence.** Existing guardrails always outrank filling to the concurrency cap:
   1. **Collision serialization.** Serialize any overlap under
      [Collision Checks and Batch State](../SKILL.md#collision-checks-and-batch-state), even when active Trains are

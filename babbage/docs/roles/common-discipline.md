@@ -23,8 +23,9 @@
 
 - At a stop or completion, write the report in this thread and send the same report to the current Tower
   with `t3_thread_send` (`mode: "queue"`).
-- On `[Tower Handover]`, send future reports to the new Tower thread identified in the notice.
-  Resend the last unacknowledged stop or completion report verbatim to that thread as directed.
+- On `[Tower Handover]`, send future reports to the Tower in the newest `Generation` notice.
+  Accept older unnumbered notices until a numbered notice is applied. On adopting a new destination, resend the last
+  unacknowledged stop or completion report verbatim to that thread as directed.
 - After reporting (and any `t3_submit_output` below), make `t3_thread_organize` (`action: "settle"`) the last tool
   call in the turn, then end the turn.
 

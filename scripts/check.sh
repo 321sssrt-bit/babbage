@@ -2042,18 +2042,6 @@ for section in re.split(r"(?m)^(?=## )", (console_root / "SKILL.md").read_text(e
         ):
             errors.append(f"babbage/SKILL.md: overrides Tower Handover instead of linking to it: {sentence[:100]}")
 
-# Archiving an outgoing Tower relies on its every-turn self-settle and the Outgoing Towers ledger.
-handover_path = console_root / "docs/handover.md"
-if handover_path.is_file():
-    handover_text = handover_path.read_text(encoding="utf-8")
-    if "every later turn with a self-settle" not in " ".join(handover_text.split()):
-        errors.append("babbage/docs/handover.md: missing the outgoing Tower's every-turn self-settle")
-    handover_tmpl_m = re.search(r"```\n(.*?)\n```", handover_text, re.S)
-    if not handover_tmpl_m or not re.search(r"(?m)^Outgoing Towers\b", handover_tmpl_m.group(1)):
-        errors.append("babbage/docs/handover.md: handover template missing the Outgoing Towers field")
-    if not handover_tmpl_m or not re.search(r"(?m)^Generation: Gen <n>$", handover_tmpl_m.group(1)):
-        errors.append("babbage/docs/handover.md: handover template missing the Generation field")
-
 # babbage/docs/thread-titles.md is the single source for thread titles. Each launch action must require
 # the `title` parameter and link there; prose such as "Ticket title" does not count.
 THREAD_TITLE_SITES = (
@@ -2429,7 +2417,7 @@ def check_train_compat(docs: dict[str, str]) -> list[str]:
     handover = docs.get("babbage/docs/handover.md", "")
     tmpl_m = re.search(r"```\n(.*?)\n```", handover, re.S)
     tmpl = tmpl_m.group(1) if tmpl_m else ""
-    for req in ("Transferred Trains:", "- Train:", "Train Type: <Code Train | Read-only Train | Sweeper | Runner Train>", "Visual Workflow: <yes | no>"):
+    for req in ("- Train:", "Train Type: <Code Train | Read-only Train | Sweeper | Runner Train>", "Visual Workflow: <yes | no>"):
         if req not in tmpl:
             errs.append(f"babbage/docs/handover.md: template missing `{req}`")
     for forbidden in ("Car Type:", "Visual Car"):
@@ -2992,7 +2980,7 @@ for label, rel, old, new in (
     if mutated[rel] == root_doc_files[rel] or not check_retro_trace_contract(mutated):
         errors.append(f"retro trace contract self-check missed: {label}")
 
-# Tower Handover drain and takeover reads: itemCount-only thresholds, narrow Drain Set, lazy incoming reads.
+# Tower Handover thresholds, self-retirement, predecessor isolation and bounded Train monitoring.
 HANDOVER_REF = "babbage/docs/handover.md"
 HANDOVER_CONTRACT_CHECKS = (
     (HANDOVER_REF, r"(?ms)^## 1\. Checkpoints and Thresholds\n.*?(?=^## )", (
@@ -3005,14 +2993,26 @@ HANDOVER_CONTRACT_CHECKS = (
     (HANDOVER_REF, r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)", (
         r"per-Train progress markers, next check times and no-progress counts",
     ), ()),
+    (HANDOVER_REF, r"(?ms)^## 3\. Retire the Outgoing Tower\n.*?(?=^## |\Z)", (
+        r'After presenting the successor link[^.]*`t3_thread_organize` with only `action: "unpin"`',
+        r"\[Tower Relay\][^.]*\..*?Once delivery succeeds[^.]*\[Environment Cleanup\]",
+        r'`t3_thread_organize` at turn end with only `action: "settle"`[^.]*no direct subagent[^.]*no result[^.]*cleanup is complete',
+        r"retirement never archives the thread automatically",
+    ), ()),
     (HANDOVER_REF, INCOMING_SEC_RE, (
         r"Read only `SKILL\.md`, this file and any listed Project Ledger",
+        r"Without an explicit user request, never read, wait on, inspect the queues of, or organize any predecessor Tower",
+        r"Ignore legacy `Outgoing Tower`, `Outgoing Towers`, `Transferred Trains`",
+        r"After pinning and verifying identity[^.]*claim each in-flight `Queue` Train",
+        r"Pull reports for `Pull Reports` Trains with `t3_thread_read` on their Train threads",
         r"pending-decision PR[^.]*link only[^.]*\. Defer full checks",
         r"Before release, verify the current head and full checks",
-        r"Recheck every listed Tower on takeover\. On later triggers, read the affected entries first",
-        r"equals `Tower Runtime Mode`[^.]*without opening `routing\.md`", r"(?i)do not cancel a queued Train resend",
+        r"equals `Tower Runtime Mode`[^.]*without opening `routing\.md`",
         r"`read_issue`[^.]*\(dispatch-reference\.md#ticket-selection-branches\)",
-    ), (r"(?i)Read the skill, routing table",)),
+    ), (
+        r"(?i)Read the skill, routing table", r"\b(?:activeRunId|pendingBackgroundTasks)\b",
+        r'`action: "(?:archive|unpin|settle)"`', r"`t3_queue`.*`t3_queue`",
+    )),
     (HANDOVER_REF, r"(?ms)^## 5\. Bounded Train Monitoring\n.*", (
         r"\*\*`Queue`\.\*\*[^.]*\. Arm a silence check[^,]*`PR-only Brake`[^,]*expects a Train report",
         r"one deduplicated one-shot `schedule_task` for both modes",
@@ -3026,6 +3026,15 @@ HANDOVER_CONTRACT_CHECKS = (
 
 def check_handover_contract(docs: dict[str, str]) -> list[str]:
     errs: list[str] = []
+    template_m = re.search(r"```\n(.*?)\n```", docs.get(HANDOVER_REF, ""), re.S)
+    template = template_m[1] if template_m else ""
+    for field, pattern in (("Generation", r"^Generation: Gen <n>$"), ("User Decisions", r"^User Decisions:[ \t]*\S")):
+        if not re.search(pattern, template, re.M):
+            errs.append(f"{HANDOVER_REF}: handover template missing `{field}`")
+    if re.search(r"(?im)^\s*(?:-\s+)?(?:Outgoing Towers?|Tower|Transferred (?:Trains|Cars))\s*[:(]", template):
+        errs.append(f"{HANDOVER_REF}: handover template contains a predecessor field")
+    if re.search(r"(?im)^Pending Work:.*\btemporary (?:user )?instructions\b", template):
+        errs.append(f"{HANDOVER_REF}: temporary instructions belong in User Decisions")
     for rel, sec_re, req_pats, forbid_pats in HANDOVER_CONTRACT_CHECKS:
         sec_m = re.search(sec_re, docs.get(rel, ""))
         if not sec_m:
@@ -3046,7 +3055,26 @@ for label, rel, old, new in (
     ("missing per-turn recheck", HANDOVER_REF, "end of every turn while a `Drain Set`", "next checkpoint"),
     ("broad incoming reads", HANDOVER_REF, "Read only `SKILL.md`, this file", "Read the skill, routing table"),
     ("eager pending-decision CI", HANDOVER_REF, "link only on takeover", "pull full checks on takeover"),
-    ("unordered archival recheck", HANDOVER_REF, "affected entries first", "entries in any order"),
+    ("predecessor ledger field", HANDOVER_REF, "Project Ledger: <path or none>",
+     "Outgoing Towers (unarchived):\n- Tower: <threadId and link>\nProject Ledger: <path or none>"),
+    ("predecessor ID field", HANDOVER_REF, "Project Ledger: <path or none>",
+     "Outgoing Tower: <threadId and link>\nProject Ledger: <path or none>"),
+    ("predecessor Train field", HANDOVER_REF, "Project Ledger: <path or none>",
+     "  Transferred Trains: <Train IDs>\nProject Ledger: <path or none>"),
+    ("predecessor archive read", HANDOVER_REF, "## 4. Incoming Tower\n",
+     "## 4. Incoming Tower\n\nRead the predecessor with `t3_thread_read` and archive it once `activeRunId` is null.\n"),
+    ("predecessor archive loop", HANDOVER_REF, "## 4. Incoming Tower\n",
+     "## 4. Incoming Tower\n\nRecheck predecessors and archive them once `pendingBackgroundTasks` is empty.\n"),
+    ("added predecessor queue read", HANDOVER_REF, "**Diagnostics.**",
+     "**Diagnostics.** On a missed relay, read the predecessor queue via `t3_queue`."),
+    ("missing predecessor isolation", HANDOVER_REF,
+     "Without an explicit user request, never read, wait on, inspect the queues of, or organize\nany predecessor Tower.", ""),
+    ("missing self-unpin", HANDOVER_REF, 'with only `action: "unpin"`', ""),
+    ("unconditional self-settle", HANDOVER_REF, "when no direct subagent is\nin flight, no result is waiting to be relayed and owned environment cleanup is complete", "unconditionally"),
+    ("missing Train claim", HANDOVER_REF, "claim each in-flight `Queue` Train", "review each in-flight `Queue` Train"),
+    ("missing User Decisions field", HANDOVER_REF, "User Decisions: <", "Notes: <"),
+    ("temporary instructions in Pending Work", HANDOVER_REF, "Pending Work: <queued dispatch requests,",
+     "Pending Work: <temporary instructions (incl. concurrency override), queued dispatch requests,"),
     ("identity routing recheck", "babbage/docs/dispatch-reference.md", "- Write only this verified",
      "- Verify routing under [Cross-driver Tool Approval Limits](routing.md).\n- Write only this verified"),
     ("missing Queue silence check", HANDOVER_REF, "- **`Queue`.**", "- **Other Trains.**"),
@@ -3277,7 +3305,7 @@ CONCURRENCY_CHECKS = (
             r"(?i)frees its execution slot[^.]*collision checks",
             r"(?i)automatically refill freed slots[^.]*next effective wakeup",
             r"(?i)do not wait for the entire current wave to clear",
-            r"(?i)override[^.]*\(handover\.md#2-outgoing-tower\)[^.]*temporary user instruction",
+            r"(?i)override[^.]*`User Decisions`[^.]*\(handover\.md#2-outgoing-tower\)",
             r"(?i)\(\.\./SKILL\.md#collision-checks-and-batch-state\)",
             r"(?i)\(pr-ops\.md#4-global-brake-and-stop\)[^.]*`Stopped` halts all dispatches[^,]*,\s*whereas `PR-only Brake` blocks merges only",
             r"(?i)\(handover\.md#1-checkpoints-and-thresholds\)[^.]*`Drain Set`[^.]*stop launching new Trains",
@@ -3289,14 +3317,13 @@ CONCURRENCY_CHECKS = (
         r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)",
         (
             r"temporary user instructions[^.]*\(dispatch-reference\.md#dispatch-concurrency\)",
-            r"Pending Work: <temporary instructions \(incl\. concurrency override\)",
         ),
         (),
     ),
     (
         "babbage/docs/handover.md",
         INCOMING_SEC_RE,
-        (r"(?i)carried temporary user instructions[^.]*concurrency override",),
+        (r"(?i)apply `User Decisions`[^.]*concurrency override",),
         (),
     ),
     (
@@ -3334,7 +3361,7 @@ concurrency_ok_fixture = {
         "- Count Trains currently executing (`Running`) toward the concurrency cap; leaving active execution "
         "frees its execution slot while open PRs stay in collision checks. Automatically refill freed slots on "
         "the next effective wakeup; do not wait for the entire current wave to clear.\n"
-        "- Carry any override via [Tower Handover](handover.md#2-outgoing-tower) temporary user instruction.\n"
+        "- Carry any override in `User Decisions` via [Tower Handover](handover.md#2-outgoing-tower).\n"
         "- Respect [Collision Checks](../SKILL.md#collision-checks-and-batch-state), "
         "[Global Brake](pr-ops.md#4-global-brake-and-stop) (`Stopped` halts all dispatches, whereas "
         "`PR-only Brake` blocks merges only), and [Handover](handover.md#1-checkpoints-and-thresholds) "
@@ -3343,9 +3370,8 @@ concurrency_ok_fixture = {
     "babbage/docs/handover.md": (
         "## 2. Outgoing Tower\n"
         "1. Record temporary user instructions ([Dispatch Concurrency](dispatch-reference.md#dispatch-concurrency)).\n"
-        "Pending Work: <temporary instructions (incl. concurrency override)>\n"
         "## 4. Incoming Tower\n"
-        "1. Restore carried temporary user instructions (concurrency override).\n"
+        "1. Apply `User Decisions`, including the concurrency override.\n"
     ),
     "babbage/docs/pr-ops.md": (
         "## 4. Global Brake and Stop\n"
@@ -3364,7 +3390,7 @@ for label, rel, old, new in (
     ("duplicated collision list", "babbage/docs/dispatch-reference.md", "collision checks.", "collision checks (`Investigation Scope`)."),
     ("copied handover threshold", "babbage/docs/dispatch-reference.md", "`Drain Set`", "`Drain Set` (`itemCount >= 450`)"),
     ("missing outgoing override pointer", "babbage/docs/handover.md", "(dispatch-reference.md#dispatch-concurrency)", "(dispatch-reference.md)"),
-    ("missing incoming override restore", "babbage/docs/handover.md", "carried temporary user instructions (concurrency override)", "batch state"),
+    ("missing incoming override restore", "babbage/docs/handover.md", "Apply `User Decisions`, including the concurrency override", "Restore batch state"),
     ("narrowed dequeued PRs in pr-ops", "babbage/docs/pr-ops.md", "Mark every open batch PR", "Mark dequeued PRs"),
 ):
     mutated = {**concurrency_ok_fixture, rel: concurrency_ok_fixture[rel].replace(old, new)}
@@ -3691,7 +3717,6 @@ T3_THREAD_TOOLS_CHECKS = (
         r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)",
         (
             r"`t3_thread_launch`[^.]*stable `clientRequestId`",
-            r"`t3_thread_send`[^.]*`mode: \"queue\"`[^.]*stable `clientRequestId`",
             r"(?i)fresh thread.*?never substitute `t3_thread_transfer` \(`fork` or `merge_back`\)[^.]*resource locks, authorizations, PR watches, timers or uncollected reports",
         ),
     ),
@@ -3699,8 +3724,9 @@ T3_THREAD_TOOLS_CHECKS = (
         "babbage/docs/handover.md",
         INCOMING_SEC_RE,
         (
-            r"(?i)takeover and archival rechecks.*?`t3_queue` \(`action: \"list\"` or `\"read\"`\)[^.]*read-only diagnostics only.*?do not cancel a queued Train resend",
-            r"(?i)`t3_pending_request` \(`action: \"list\"` or `\"read\"`\)[^.]*pending user questions only[^.]*approvals are not listed[^.]*`action: \"respond\"` cannot approve permission requests or release work",
+            r'`t3_thread_send`[^.]*`mode: "queue"`[^.]*stable `clientRequestId`[^.]*this Tower\'s verified thread ID, generation and the Train thread ID',
+            r'(?i)`t3_queue` \(`action: "list"` or `"read"`\) for read-only diagnostics only on this Tower thread and in-flight Train threads\.\s*Do not cancel a queued Train resend',
+            r'(?i)`t3_pending_request` \(`action: "list"` or `"read"`\)[^.]*pending user questions only[^.]*approvals are not listed\)\.\s*`action: "respond"` cannot approve permission requests or release work',
         ),
     ),
     (
@@ -3743,9 +3769,10 @@ for label, rel, pat, repl in (
     ("ordinary launch missing stable key", "babbage/docs/dispatch-reference.md", r"pass a stable `clientRequestId`", "pass a fresh key"),
     ("Coder missing amendment pointer", "babbage/docs/roles/coder.md", r"\(coder-exceptions\.md#single-slot-brief-amendment\)", "(coder-exceptions.md)"),
     ("handover launch missing clientRequestId", "babbage/docs/handover.md", r"(`t3_thread_launch`[^.]*?)and\s+a\s+stable\s+`clientRequestId`", r"\1"),
-    ("handover send missing clientRequestId", "babbage/docs/handover.md", r"(`t3_thread_send`[^.]*?)and\s+a\s+stable\s+`clientRequestId`", r"\1"),
+    ("handover claim missing clientRequestId", "babbage/docs/handover.md", r'(`mode: "queue"`\s+)and a stable `clientRequestId`', r"\1"),
     ("handover allows t3_thread_transfer", "babbage/docs/handover.md", r"never\s+substitute\s+`t3_thread_transfer`", "or use `t3_thread_transfer`"),
     ("handover missing t3_queue diagnostics", "babbage/docs/handover.md", r'`t3_queue`\s+\(`action:\s+"list"`\s+or\s+`"read"`\)', "`t3_thread_read`"),
+    ("handover allows predecessor queue diagnostics", "babbage/docs/handover.md", r"and in-flight Train threads\.", "and in-flight Train threads or predecessor Towers."),
     ("handover missing t3_pending_request no-approval guard", "babbage/docs/handover.md", r"approvals\s+are\s+not\s+listed", "approvals are included"),
     ("handover missing t3_pending_request respond guard", "babbage/docs/handover.md", r'`action:\s+"respond"`\s+cannot\s+approve\s+permission\s+requests\s+or\s+release\s+work', '`action: "respond"` can release work'),
     ("closeout missing worktree discovery boundary", "babbage/docs/pr-closeout.md", r"omit\s+detached\s+worktrees\s+and\s+prove", "list all worktrees and prove"),
@@ -3819,7 +3846,7 @@ STRUCTURED_OUTPUT_CHECKS = (
         "babbage/docs/handover.md",
         INCOMING_SEC_RE,
         (
-            r"(?i)`t3_submit_output` never automatically notifies or wakes the incoming Tower[^.]*`Queue` resends[^.]*`Pull Reports` reads \(`t3_thread_read`\)",
+            r"(?i)`t3_submit_output` never automatically notifies or wakes the incoming Tower\. Handover delivery[^.]*`Queue` resends[^.]*`Pull Reports` reads \(`t3_thread_read`\)",
             r"(?i)structured readback and plain-text fallback[^.]*`outputSchema`[^.]*\(roles/common-discipline\.md#optional-structured-output\)",
         ),
     ),
