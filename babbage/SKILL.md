@@ -126,11 +126,11 @@ affects eligibility, routing or Briefs.
 
 ## 5. Reporting
 
-Use `html_preview` then `html_render` by `path` per
-[HTML Card Rendering](docs/dispatch-reference.md#html-card-rendering) for candidate lists, closeouts, the In-Flight
-Board, and structure or dependency diagrams. Show Track, change, status, review scores and pending decisions in the
-user's language; embed visual evidence per [Visual Track Guidance](docs/dispatch-reference.md#visual-track-guidance)
-and follow [PR Takeover](docs/pr-takeover.md) for taken-over PRs.
+Use `html_preview` then `html_render` by `path` only at human decision points or on explicit request per
+[HTML Card Rendering](docs/dispatch-reference.md#html-card-rendering); use plain text for routine In-Flight Board
+updates and monitoring rounds. Show Track, change, status, review scores and pending decisions; follow
+[Visual Track Guidance](docs/dispatch-reference.md#visual-track-guidance) for visuals and
+[PR Takeover](docs/pr-takeover.md) for takeovers.
 
 ## 6. Automatic Handover
 

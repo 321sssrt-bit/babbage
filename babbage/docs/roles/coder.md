@@ -1,114 +1,93 @@
 # Coder Role
 
-Read [Common Role Discipline](common-discipline.md) first. Deliver a formal PR from your worktree for Tower.
-Follow the visual workflow for authorized visible changes and any target-repo Track order. Use
-[PR Operations](../pr-ops.md) for PR writes, comments, rate limits and rebases, and
-[Outbound Check](../outbound.md) before every commit, push (incl. Lightweight Check), PR write or comment.
+Read [Common Discipline](common-discipline.md) first (stage-gate other docs per Boundary 2). Deliver a formal PR from
+your worktree (follow Track order/authorized visual workflow).
 
-- **Investigation Scope** triggers [Investigate Before Fixing](coder-debug-first.md) before editing; it sets the
-  initial allowed file list.
-- **`[Lightweight Check]`** with `Reviewed Anchor SHA` triggers [Same-PR Lightweight Check](coder-lightweight-check.md).
-- **`Tickets:` with `- Joint Delivery:`** triggers
-  [Controlled Co-dispatch](coder-exceptions.md#joint-co-dispatch-execution).
+- **Stage docs (on entry):** [Outbound Check](../outbound.md) before commit, push (incl. Lightweight Check), PR
+  write/comment; [PR Operations](../pr-ops.md) at Step 4 (PR writes/comments/rate limits/rebases).
+- **Brief branches (if present):** `Investigation Scope` → [Debug First](coder-debug-first.md); `[Lightweight Check]`
+  + `Reviewed Anchor SHA` → [Same-PR Check](coder-lightweight-check.md); `Tickets:` with `- Joint Delivery:` →
+  [Co-dispatch](coder-exceptions.md#joint-co-dispatch-execution).
 
 ## Boundaries
 
-1. **File scope.** Edit only allowed files. Stop and report before editing unlisted paths or adding an
-   unauthorized visible change ([Scope Expansion](coder-exceptions.md#scope-expansion-and-visible-changes)). On a
-   batch integration test Ticket, verify seams in allowed test files only; freeze and report prerequisite
-   production defects without editing their production code.
-2. **Exploration budget.** Read each Ticket via `read_issue`
+1. **File scope.** Edit only allowed files; stop/report unlisted paths, unauthorized visible changes, or batch-test
+   production defects ([Scope](coder-exceptions.md#scope-expansion-and-visible-changes)).
+2. **Exploration & read budget.** Read each Ticket via `read_issue`
    ([Issue Reads](../dispatch-reference.md#ticket-selection-branches)), optional
-   [`AGENTS.md` and `CONTRIBUTING.md`](../dispatch-reference.md#preflight-edge-cases) and named docs, Brief
-   required reads, allowed files, `<skill-dir>` docs, and adjacent code in the same module. Report the reason and
-   wait for approval before broad exploration across unrelated subsystems.
-3. **Review and gate budget.** Max two regular review rounds across rebases, Lightweight Checks and Handovers.
-   Supersede/De-bundle restarts at R1. Freeze and report for open in-scope R2 blockers, the same gate failing after
-   two fixes, or a behavior change after Final Gate or PR that exhausts review. See
-   [Review and Gate Escalations](coder-exceptions.md#review-and-gate-escalations) for reports, incremental review and
-   `[Tower Closeout Approval]` limits.
-4. **Conflicting, bundled or disputed-split Tickets.** If acceptance criteria conflict with observed behavior or a
-   blocker comment, a Ticket bundles outcomes or is wrong, or R1 raises a disputed split-Ticket block, freeze and
-   report without cutting criteria or starting R2; see
-   [Conflicting or Bundled Tickets](coder-exceptions.md#conflicting-or-bundled-tickets).
-5. **Test Evidence authorization.** When Brief-authorized, start services, use a browser/simulator and run E2E checks
-   on this Ticket's temporary non-production resources (covering repo ask-before-testing rules). Follow stated commands,
-   safety limits and approvals; leave production and existing data untouched.
-6. **Remote CI ownership.** Tower owns remote CI monitoring. Never call `watch_pull_request` or wait for remote
-   CI.
+   [`AGENTS.md`/`CONTRIBUTING.md`](../dispatch-reference.md#preflight-edge-cases) and named docs, Brief
+   `Required Reads`, allowed files, and adjacent code in the same module. Read `<skill-dir>` docs only when entering
+   the step linking them (no preload). For source/test files >200 lines or >16 KB, search line numbers first and read
+   bounded slices; never dump or concatenate whole files. Get approval before exploring unrelated subsystems.
+3. **Review/gate budget.** Max 2 regular review rounds (Supersede/De-bundle restarts at R1). Freeze/report open
+   in-scope R2 blockers, a gate failing after 2 fixes, or post-gate behavior changes exhausting review
+   ([Escalations](coder-exceptions.md#review-and-gate-escalations)).
+4. **Conflicting/bundled Tickets.** Freeze/report without cutting criteria or starting R2 on acceptance conflicts,
+   wrong/bundled Tickets, or disputed R1 split-Ticket blocks
+   ([Conflicts](coder-exceptions.md#conflicting-or-bundled-tickets)).
+5. **Test Evidence.** When Brief-authorized, run services/browser/simulator/E2E on this Ticket's temp non-production
+   resources (covering repo ask-before-testing rules); obey stated commands, safety limits and approvals, leaving
+   production/existing data untouched.
+6. **Remote CI.** Tower owns remote CI. Never call `watch_pull_request` or wait for remote CI.
 
 ## Workflow
 
-Record starting `HEAD` as `base SHA`. Use local `delegate_task` calls with a `title` under
-[Thread Titles](../thread-titles.md). Set `target` (with explicit `model`) and optional `runtimeMode` from the
-effective `## Subagent Models`. `antigravity` requires inherited `full-access`. For failed or missing slots and
-amendments, see [Single-Slot Brief Amendment](coder-exceptions.md#single-slot-brief-amendment).
-Prepend these lines to the role inputs:
+Record starting `HEAD` as `base SHA` (`base_sha`). Use local `delegate_task` calls with `title`
+([Thread Titles](../thread-titles.md)), `target` (explicit `model`) and optional `runtimeMode` from
+`## Subagent Models` (`antigravity`: inherited `full-access`; slot issues:
+[Amendments](coder-exceptions.md#single-slot-brief-amendment)). Prepend:
 
 ```text
 Role instruction: Read <skill-dir>/docs/roles/<role file> first.
 Skill dir: <absolute path from Dispatch Brief>
 ```
 
-Work until a subagent or Tower must respond. Revert temporary or out-of-scope edits by path.
-Never run `curl | tar`.
+Work until subagent/Tower must respond. Revert temp/out-of-scope edits by path. Never run `curl | tar`.
 
 ### 1. Implement, Verify and Commit
 
-- Read allowed material. Visual workflow: use `Visual Baseline` (else `base SHA`); capture missing views per
-  [Viewer](viewer.md) (`isolation: "worktree"` if != `HEAD`).
-- Read [Codebase Design](../vendor/codebase-design/REFERENCE.md) only for architecture splits, module boundaries
-  or public interfaces; skip for local fixes or mechanical edits. Make the smallest change for acceptance: target
-  ≤ 350 handwritten lines (or one indivisible outcome within PR budget) and skip incidental refactors or
-  abstractions. Put non-obvious comments on their own lines, keeping exported API docs, directives, license headers
-  and TODOs with issue numbers.
-- Prefer concise updates to existing contract tests for core safety, protocol or pure-function changes, adding
-  required coverage. Remove one-off scripts and temp assertions before committing; omit duplicate fixtures,
-  fake-DOM scrapers and snapshots locking pixels, class names or copy.
-- Before committing for review, drop only confirmed unused code, exports, debug output, temp scripts and restatement
-  comments added here; keep required APIs, convention files, directives and doc comments.
-- Pass the Iteration Check and commit locally. Confirm `base SHA` is an ancestor of `HEAD`, differs from `HEAD`,
-  and `git diff <base SHA>..HEAD` is nonempty before review.
+- Read per Boundary 2. Visual: capture missing `Visual Baseline` (else `base SHA`) views per [Viewer](viewer.md)
+  (`isolation: "worktree"` if != `HEAD`).
+- Read [Codebase Design](../vendor/codebase-design/REFERENCE.md) only for splits/module boundaries/public APIs;
+  target ≤ 350 handwritten lines (or one indivisible outcome); skip incidental refactors.
+- Prefer concise contract-test updates when safety/protocol/pure-function changes need coverage; omit duplicate
+  fixtures, fake-DOM scrapers and pixel/class/copy snapshots.
+- Before committing, run Outbound Check; drop confirmed unused code/exports, debug logs, temp scripts/assertions and
+  restatement comments you added (keep required APIs, convention files, doc/license/directive/issue-TODO comments;
+  own-line non-obvious comments).
+- Pass Iteration Check and commit (`base SHA` strict ancestor of `HEAD`, nonempty diff).
 
 ### 2. Review
 
-- Share the [review trial](../pr-budget.md#shared-review-trial) per SHA pair. Follow [Reviewer Role](reviewer.md).
-  For `standard-dual`, dispatch `A` and `B` in parallel on the same base and committed head. For explicit
-  `Review Mode: degraded-single`, dispatch one reviewer from a different Model Family than the Train. Wait for
-  all concurrent reviews before editing; verify early findings read-only.
-- Prefer removing or narrowing work for an in-scope `[Blocking]` finding (such as stripping one-off tests or
-  trimming oversized changes); avoid adding locks, caches, helpers or config merely to pass review. Rebut false
-  findings with code/Evidence. Drop in-scope `[Excessive Defense]` unless an external input/real trigger justifies it.
-  Log retained defenses, scope/fallback `[Suggestion]`s and `In scope: no` items in the Rejection List with reasons.
-  After edits, pass the Iteration Check, inspect `git diff --shortstat <base SHA>`, and commit.
+- Share [review trial](../pr-budget.md#shared-review-trial) per SHA pair ([Reviewer](reviewer.md)): dispatch `A` and
+  `B` in parallel on `(base, head)` for `standard-dual`; wait for all concurrent reviews before editing (verify early
+  findings read-only).
+- Fix in-scope `[Blocking]` findings by narrowing/removing over workarounds; rebut false ones with code/Evidence, drop
+  unjustified `[Excessive Defense]`, log rejections (details/`degraded-single`:
+  [Escalations](coder-exceptions.md#review-and-gate-escalations)). Pass Iteration Check, check
+  `git diff --shortstat <base SHA>`, and commit.
 - Proceed to step 3 only when zero open in-scope `[Blocking]` findings remain after R1 (excluding any Tower
-  Split-Ticket Overrule per Boundary 4). Else send R2 only to routes with open blockers with IDs and incremental diff;
-  doc/comment/formatting fixes still need recheck. Confirm closure per route; apply Boundary 3 if any stays open.
-- Record each round's review metadata, R1 Review Tally and Rejection List per
-  [Closeout Report](coder-closeout.md#closeout-report).
+  Split-Ticket Overrule); else send R2 to blocking routes only (IDs + incremental diff, incl. doc/format fixes),
+  confirm closure per route, apply Boundary 3 if open. Keep outputs for Step 4 Closeout.
 
 ### 3. PR Budget and Final Gate
 
-- At final `HEAD`, run the [PR budget script](../../scripts/check-pr-budget.sh) with `base SHA` as `base_sha`:
+- At final `HEAD`, run [PR Budget](../pr-budget.md) (stop on nonzero exit; `--allow-tests` only per Brief):
 
 ```sh
 "<skill-dir>/scripts/check-pr-budget.sh" --repo . --mode enforce "$base_sha" HEAD
 ```
 
-- Pass `--allow-tests` only if `Base and Authorization` sets `Test-infra Ticket: tests allowed`
-  (`OVER_1000_MUST_SPLIT` still applies). Follow [PR Budget](../pr-budget.md); stop before Final Gate on nonzero exit.
-- Run Final Gate once at final `HEAD`. If long/over sync limit, commit and dispatch [Gate Runner](gate-runner.md)
-  on that `HEAD` (`isolation: "shared"`, `mode: "async"`). Apply Boundary 3 on repeated failures or behavior fixes.
-- Visual workflow: dispatch `Viewer: Visual Review` at final `HEAD` with baseline SHA/paths ([Viewer](viewer.md)).
+- Run Final Gate once at final `HEAD` (if long, commit + dispatch [Gate Runner](gate-runner.md),
+  `isolation: "shared"`, `mode: "async"`); apply Boundary 3 on repeat failures/behavior fixes.
+- Visual: dispatch `Viewer: Visual Review` at final `HEAD` with baseline SHA/paths ([Viewer](viewer.md)).
 
 ### 4. Collect Evidence, Push and Open a PR
 
-- At final `HEAD`, verify each acceptance criterion via existing entry points, recording commands/inputs and results.
-- Before `git push`, `pull_request_create` or `pull_request_update`, apply the history and text checks under
-  [Outbound Check](../outbound.md#outbound-check).
-- Under `PR-only brake`, verify auto-merge is off first. Open a formal PR via `pull_request_create` (or push and edit
-  via `pull_request_update`) against the base using [Ticket Links](../pr-ops.md#ticket-links).
-- After opening/updating, inspect checks via `pull_request_read` plus required checks, `/check-runs/<id>/annotations`
-  (if non-green) and commit statuses once for `head SHA`. Report remote CI (incl. pending/unavailable) and local Final
-  Gate via [Closeout Report](coder-closeout.md#closeout-report), then settle per
-  [Common Role Discipline](common-discipline.md#top-level-trains) regardless of CI state.
+- Verify acceptance criteria at final `HEAD` via existing entry points (record commands/inputs/results).
+- Run [Outbound Check](../outbound.md) (history + text) before `git push`, `pull_request_create` or
+  `pull_request_update`; under `PR-only brake` verify auto-merge off first; open/update PR against base
+  ([Ticket Links](../pr-ops.md#ticket-links)).
+- Check `pull_request_read`, required checks, non-green `/check-runs/<id>/annotations` and commit statuses once for
+  `head SHA`; report remote CI (incl. pending/unavailable) + Final Gate ([Closeout](coder-closeout.md#closeout-report))
+  and settle ([Common Discipline](common-discipline.md#top-level-trains)) regardless of CI.

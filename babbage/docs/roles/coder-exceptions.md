@@ -1,8 +1,9 @@
 # Coder Exceptions and Escalations
 
 On-demand exception reference for [Coder Role](coder.md). Read only when hitting a scope expansion, visible-change
-upgrade, delegate failure, Brief amendment, review deadlock, repeated gate failure, post-gate behavior change,
-`[Tower Closeout Approval]`, conflicting/bundled Ticket, or controlled Co-dispatch / De-bundle.
+upgrade, batch-test production defect, delegate failure, Brief amendment, degraded-single review, finding rejection,
+review deadlock, repeated gate failure, post-gate behavior change, `[Tower Closeout Approval]`, conflicting/bundled
+Ticket, or controlled Co-dispatch / De-bundle.
 
 ## Scope Expansion and Visible Changes
 
@@ -18,6 +19,8 @@ Triggered from [Coder Boundaries](coder.md#boundaries), item 1:
   contracts, shared schemas, public snapshots or generated artifacts, gateways, or deploy or build configuration,
   use the full repository PR gate as the Final Gate.
 - **Isolated resources.** Use only the added isolated resources specified in Tower's approval.
+- **Batch integration test Tickets.** Verify seams in allowed test files only; freeze and report prerequisite
+  production defects without editing their production code.
 
 ## Single-Slot Brief Amendment
 
@@ -56,9 +59,15 @@ a substantive review consume no review round. Resume the same slot, round, findi
 
 ## Review and Gate Escalations
 
-Triggered from [Coder Boundaries](coder.md#boundaries), item 3 and
+Triggered from [Coder Boundaries](coder.md#boundaries), item 3, [Review](coder.md#2-review) and
 [Workflow step 3](coder.md#3-pr-budget-and-final-gate):
 
+- **Round scope and degraded mode.** Regular review rounds count across rebases, Lightweight Checks and Handovers.
+  Under explicit `Review Mode: degraded-single`, dispatch one reviewer from a different Model Family than the Train.
+- **Workaround limits and Rejection List items.** Avoid adding locks, caches, helpers or config merely to pass review
+  (prefer stripping one-off tests or trimming oversized changes). Retain an in-scope `[Excessive Defense]` only when
+  an external input or real trigger justifies it, and log retained defenses, skipped scope/fallback `[Suggestion]`s
+  and `In scope: no` items in the Rejection List with reasons.
 - **Freeze and report.** When a Boundary 3 freeze applies, freeze the diff and report outstanding findings, the
   final error lines and your rebuttal or ruled-out hypotheses to Tower per
   [Common Role Discipline](common-discipline.md#top-level-trains). Add any finding still open after R2 to the

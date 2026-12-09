@@ -1,18 +1,26 @@
 # Coder Closeout
 
-On-demand closeout reference for [Coder Workflow step 4](coder.md#4-collect-evidence-push-and-open-a-pr) and
-[Same-PR Lightweight Check](coder-lightweight-check.md).
+On-demand closeout reference for [Coder Workflow step 4](coder.md#4-collect-evidence-push-and-open-a-pr),
+[Same-PR Lightweight Check](coder-lightweight-check.md), and clean sync-only rebases.
 
 ## Closeout Report
 
-Send the English report below to Tower per [Common Role Discipline](common-discipline.md#top-level-trains). Keep
-local screenshot paths and recorded model names in this internal report. Write the external PR body per
-[PR Operations](../pr-ops.md) and sanitize it per [Outbound Check](../outbound.md).
+### Private Full Report (Train Thread Only)
+
+Write the single canonical private closeout report in this Train thread, starting with
+`[Closeout Report] <full Head SHA> #<seq>` (`#1`, `#2`, ... monotonically per closeout report in this thread). Keep
+original routed model IDs, the complete `PR Budget` script output line, local absolute screenshot paths, all review
+rounds' scores/rationales and verbatim reviewer wording, `Review Tally (R1):` and any non-empty `Rejection List` here
+for Tower on-demand audit and retrospectives. Never leak private report content (routed channel prefixes, local paths,
+raw internal gate output, thread IDs or locators) into the PR body or public comments; write outbound PR text per
+[PR Operations](../pr-ops.md) and check it per [Outbound Check](../outbound.md). Omit empty default items
+(`Visible Change: none`, empty `Screenshots`, empty `Rejection List`, empty `R2 New Findings`).
 
 ```text
+[Closeout Report] <full Head SHA> #<seq>
 PR: <full URL>
-Head SHA: <sha>
-PR Budget: <script output line, with rationale when any WARN_* triggers or non_lock > 1000>
+Head SHA: <full Head SHA>
+PR Budget: <exact script output line, with rationale when any WARN_* triggers or non_lock > 1000>
 Gate: <command> → <pass or fail>
 Evidence:
 - <criterion, command or input, actual observation>
@@ -20,38 +28,122 @@ Remote CI: <exact-head required checks, check-runs with annotations for non-gree
 Review Scores: <standard-dual or degraded-single>, Author: <Train model>
 - <reviewer model> R1 <reviewed SHA> <score>/10 (<rationale>)
   [R2 or R2-closeout <reviewed SHA> <score>/10 (<rationale>)]
-Review Tally:
+Review Tally (R1):
 - <reviewer model>: unique accepted <n> / overlapping accepted <n> / rejected <n>
-Rejection List:
-- <stable ID> <finding> / <reason>
-Visible Change: <none or what changed>
-Screenshots (Visual Track / visible change):
-- <viewport or sample, absolute paths to comparison and before/after images>
-- <new items with after images and no baseline, the Viewer's observed changes and issues>
+[R2 New Findings: <IDs and outcomes; omit if none>]
+[Rejection List:]
+[- <stable ID> <finding> / <reason> (omit section if empty)]
+[Visible Change: <what changed; omit if none>]
+[Screenshots (Visual Track / visible change; omit if none):]
+[- <viewport or sample, absolute paths to comparison and before/after images>]
+[- <new items with after images and no baseline, the Viewer's observed changes and issues>]
 ```
 
-- **PR Budget.** Include the exact budget script output line. When any `WARN_*` triggers (in `VERDICT` or `WARN`,
-  such as `WARN_500_SPLIT_CHECK` or `WARN_TEST_QUOTA`) or `non_lock > 1000`, add a concise rationale explaining
-  why the split cost is real, why the added contract tests are necessary, or citing the Brief's `Joint Delivery`
-  Co-dispatch authorization on `WARN_500_SPLIT_CHECK`.
+### Compact Tower Summary (≤ 25 lines)
+
+For routine Code Train closeouts (and `[Tower Handover]` queue resends), send Tower a compact `≤ 25`-line notice via
+`t3_thread_send` (`mode: "queue"`) per [Common Role Discipline](common-discipline.md#top-level-trains). Omit empty
+default items (`Visible Change: none`, empty screenshots, empty rejections/overrules). Tower reads back the full
+private report on demand via `Report Locator` under [Closeout Checks](../pr-closeout.md#closeout-checks). Freeze,
+budget-exemption, Split-Ticket Overrule and other exception or escalation reports are exempt from the 25-line cap.
+
+```text
+PR: <full URL>
+Head SHA: <full Head SHA>
+PR Budget: <abbreviated PASS line or full script output line (+ rationale when triggered)>
+Gate: <command> → <pass or fail>
+Remote CI: <concise exact-head status>
+Final Review Scores: <standard-dual or degraded-single>, Author: <Train model>; <route model> <round> <score>/10; ...
+Open Blockers: <n>
+Criteria:
+- <AC label>: <pass | partial | fail> — <one-line concrete observation>
+[Rejections/Overrules: <count or IDs; omit if none>]
+[Visible Change: <what changed; omit if none>]
+[Screenshots: <affected views / montage summary; omit if none>]
+Next Action: <pending action for Tower>
+Report Locator: <Train threadId> marker [Closeout Report] <full Head SHA> #<seq>
+```
+
+### Field Rules
+
+- **PR Budget.** In the compact Tower summary, abbreviate `PR Budget:` to one line
+  (`VERDICT=PASS SCORE_CAP=10/10 code_budget=<n> non_lock=<n>`) **only** when exit code is `0`, `VERDICT=PASS`, no
+  `WARN=` field appears, no exemption flag (`--allow-tests`, `--confirm-necessary`, `--integration-closeout`) was
+  used, and `non_lock <= 1000`. Compute `code_budget` from the script's `code_add` and `code_del` using
+  [check-pr-budget.sh](../../scripts/check-pr-budget.sh)'s rule: `code_add` when deletion-heavy (`code_del > 0`,
+  `code_add <= 250` and `code_del >= 4 * code_add`), and `code_add + code_del` otherwise. Under any other outcome (any
+  `WARN=` such as `WARN=WARN_TEST_QUOTA`, any non-`PASS` verdict such as `WARN_500_SPLIT_CHECK` or
+  `PASS_NECESSARY_1000`, any exemption flag, `non_lock > 1000`, or nonzero exit), include the full script output line
+  and rationale in the summary. The private full report always keeps the complete script output line (adding a concise
+  rationale when any `WARN_*` triggers or `non_lock > 1000`, explaining real split cost, test necessity, or citing the
+  Brief's `Joint Delivery` Co-dispatch authorization).
 - **Evidence.** Give concrete observations for each acceptance criterion (grouped per Ticket `#a` / `#b` on a
-  Co-dispatch Train). Generic claims such as "tests passed" or "diff reviewed" leave the criterion unverified. For a
-  visual Co-dispatch Train, list per-Ticket visible changes alongside the unified comparison montages under
-  `Screenshots`.
-- **Review Scores and Review Tally.** Record each round's reviewed SHA, each reviewer's self-reported model name,
+  Co-dispatch Train). Mark any criterion not fully verified as `partial` in the summary so Tower audits the full
+  report. Generic claims such as "tests passed" or "diff reviewed" leave the criterion unverified. For a visual
+  Co-dispatch Train, list per-Ticket visible changes alongside unified comparison montages under `Screenshots`.
+- **Review Scores and `Review Tally (R1)`.** Record each round's reviewed SHA, reviewer self-reported model name,
   review mode, score and one-sentence rationale. When Tower issues a
   [Split-Ticket Overrule](../pr-closeout-exceptions.md#split-ticket-overrule), preserve the Reviewer's original report
   and score verbatim, and record Tower's overruled finding ID, restored deduction(s) and recomputed score alongside
-  it. For each route's R1 findings, tally each ID once as `unique accepted` (accepted from that route alone),
-  `overlapping accepted` (accepted and raised by both routes), or `rejected`.
+  it. Under `Review Tally (R1):`, tally each R1 finding ID once per route as `unique accepted` (accepted from that
+  route alone), `overlapping accepted` (accepted and raised by both routes), or `rejected`. List any new findings from
+  R2 or `R2-closeout` separately under `R2 New Findings:` and never mix them into `Review Tally (R1):`.
 - **Delegate recovery.** When used, include failed attempt IDs and reasons, applied
-  [Brief Amendment](coder-exceptions.md#single-slot-brief-amendment) IDs, and the effective route and input SHA
-  in the internal Evidence. Attribute review scores to the model that delivered each usable review.
-- **Rejection List.** List each rejected ID from [Review](coder.md#2-review) (plus any overruled split-Ticket finding
-  ID with Tower's ruling, and any finding still open after R2), its finding and the reason.
+  [Brief Amendment](coder-exceptions.md#single-slot-brief-amendment) IDs, and the effective route and input SHA in the
+  private full report's `Evidence`. Attribute review scores to the model that delivered each usable review.
+- **Rejection List.** In the private full report, list each rejected ID from [Review](coder.md#2-review) (plus any
+  overruled split-Ticket finding ID with Tower's ruling, and any finding still open after R2), its finding and reason;
+  omit the section when empty.
 - **Optional structured output.** When the turn carries an `outputSchema`, follow
-  [Optional Structured Output](common-discipline.md#optional-structured-output) to submit matching structured fields
-  (`PR`, `Head SHA`, `PR Budget` verdict/line, final review scores/verdicts, and `Visible Change` / screenshot
-  pointers as requested) via `t3_submit_output` (`json`). Keep the full text report above — including complete
-  `Evidence`, `Review Tally`, `Rejection List` and verbatim reviewer wording (plus any original report preserved under
-  Split-Ticket Overrule) — intact.
+  [Optional Structured Output](common-discipline.md#optional-structured-output): write the full private
+  `[Closeout Report]` in this Train thread first, submit matching structured fields (`PR`, `Head SHA`, `PR Budget`
+  verdict/line, final review scores/verdicts, and `Visible Change` / screenshot pointers as requested) via
+  `t3_submit_output` (`json`), then send the compact summary (or delta update) to Tower and settle. Keep complete
+  `Evidence`, `Review Tally (R1)`, `Rejection List` and verbatim reviewer wording (plus any original report preserved
+  under Split-Ticket Overrule) intact in the Train thread's private full report.
+
+## Delta Update
+
+Use a `≤ 12`-line delta update for **same-PR clean sync-only rebases** (keeping the four-endpoint
+`git range-diff <old-base>..<old-head> <new-base>..<new-head>` and new-head Final Gate under
+[Base Divergence and Rebase](../pr-ops-branches-recovery.md#base-divergence-and-rebase)) and **same-PR Lightweight
+Checks** (keeping the Reviewed Anchor SHA ancestry and cumulative diff checks under
+[Same-PR Lightweight Check](coder-lightweight-check.md)). Write this notice in the Train thread and send the same
+notice to Tower via `t3_thread_send` (`mode: "queue"`). Never recopy historical review rounds, unchanged viewports or
+raw PR budget strings.
+
+```text
+[Delta Update] <full Head SHA> #<seq>
+PR: <full URL>
+Type: <Sync Rebase | Lightweight Check (anchor <reviewed anchor SHA>)>
+Head SHA: <full Head SHA>
+Range/Scope Check: <range-diff <old-base>..<old-head> <new-base>..<new-head> → unchanged | anchor ancestor + cumulative diff (<changed paths>) → qualifying>
+Gate: <Final Gate command → pass | Lightweight Check (anchor <SHA>): <command> → pass>
+Remote CI: <exact-head status>
+[Visual Delta: <affected viewport recaptured paths; omit if none>]
+[Carried Forward Views: carried forward from <anchor>: <count> views (omit if non-visual)]
+Baseline Locator: <Train threadId> marker [Closeout Report] <baseline full Head SHA> #<base-seq> [via [Delta Update] <prev Head SHA> #<prev-seq>]
+Next Action: <pending action for Tower>
+```
+
+Across consecutive delta updates on the same PR, retain the baseline `[Closeout Report]` locator and chain the
+previous `[Delta Update]` marker (`via [Delta Update] ...`) so Tower can resolve the latest recaptured path or
+carried-forward baseline image for every required viewport without recopying unchanged views.
+
+## Readback Lookup
+
+Single lookup procedure for Code Train reports (used by Tower under [Closeout Checks](../pr-closeout.md#closeout-checks)
+and retrospectives under [Sample Shards](../retro-reference.md#sample-shards-sharded-exploration)):
+
+- Read the Train thread with `t3_thread_read` (`view: "messages"`, `limit: 5`), paging older with `beforePosition`
+  until the target marker is found. If a matched message is truncated, fetch its full text via `itemId`/`textOffset`.
+- **Regular closeout.** Resolve the latest `[Closeout Report] <full Head SHA> #<seq>` matching `Report Locator` (or
+  the latest report for `Pull Reports`) and verify its `PR` URL and full `Head SHA` match the target head (live PR
+  head for Tower release, or the shard's recorded head SHA for retrospectives).
+- **Delta update chain.** Match the current `[Delta Update] <full Head SHA> #<seq>` by `PR` URL and target `Head SHA`
+  (live PR head for release, or the shard's recorded head SHA for retrospectives), then follow any `via [Delta Update]`
+  link and `Baseline Locator` (paging older with `beforePosition` as needed), verifying each prior `[Delta Update]`
+  and the baseline `[Closeout Report]` against its own marker, `PR` URL and recorded SHA.
+- **Missing match.** If any required current, prior delta, or baseline report cannot be matched exactly to its PR and
+  SHA, Tower queues `[Report Request]` and holds release; retrospectives apply the unmarked-report fallback under
+  [Sample Shards](../retro-reference.md#sample-shards-sharded-exploration) before marking that sample unavailable.

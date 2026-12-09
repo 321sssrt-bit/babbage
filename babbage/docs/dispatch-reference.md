@@ -107,8 +107,8 @@ or authorized replacement after reconciling the previous Train and its ownership
   baseline inputs directly to the closeout [Viewer](roles/viewer.md) when convergence goes to the Integration Branch
   closeout PR. Skip per-Ticket presentation and `Presented Visual SHA` for qualifying Partial Visual Tickets; present
   the unified full-page montage once at the convergence Code Ticket or closeout PR, and record any human-signed-off
-  convergence Ticket/PR, covered views and SHA in the Project Ledger (if present) and handover `Pending Work` so the
-  record survives archival.
+  convergence Ticket/PR, covered views and SHA in the Project Ledger (if present) and the handover snapshot's
+  `Pending Work` ([Tower Handover](handover.md#2-outgoing-tower)) so the record survives archival.
 - Present ready visual PRs together. Record `Presented Visual SHA` on the In-Flight Board, present each PR head
   for visual review once and carry the record across Tower Handover.
 
@@ -176,8 +176,9 @@ precedence:
   current wave to clear. A Train returned to active work (such as repair, rebase or `Lightweight Check`) counts as
   active again without aborting already-running Trains.
 - **User overrides and handover carry-forward.** The user may override the concurrency cap at any time in conversation
-  (for example, single-Train dispatch or a higher cap) or reset it to `3`. Carry temporary overrides in
-  `User Decisions` under [Tower Handover](handover.md#2-outgoing-tower).
+  (for example, single-Train dispatch or a higher cap) or reset it to `3`. Record temporary overrides in the Decision
+  Ledger so they fold into snapshot `User Decisions` under [Tower Handover](handover.md#2-outgoing-tower) (appending
+  to `decisions.tsv` via `handover-state.py append`).
 - **Guardrail precedence.** Existing guardrails always outrank filling to the concurrency cap:
   1. **Collision serialization.** Serialize any overlap under
      [Collision Checks and Batch State](../SKILL.md#collision-checks-and-batch-state), even when active Trains are
@@ -228,8 +229,15 @@ kind or editing either original GitHub Ticket):
 
 ## HTML Card Rendering
 
-Single source for context-efficient `html_preview` and `html_render` calls:
+Single source for when Tower renders HTML cards and for context-efficient `html_preview` and `html_render` calls:
 
+- **Default scope (human decision points only).** Render HTML cards by default only at human decision points: candidate
+  inventory (`candidates`), visual or human-gated release approval (`visual`, or `closeout` when human sign-off is
+  required), cleanup selection (`cleanup`) and retrospectives (`retro`).
+- **Routine updates stay plain text.** Do not render HTML cards by default for routine `In-Flight Board` updates,
+  scheduled monitoring rounds, or routine auto-released closeouts; report them in concise plain text instead.
+- **Explicit user requests.** Still render `board`, `closeout`, or custom structure/dependency diagrams when the user
+  explicitly asks for them.
 - Write the card markup to a temporary `.html` file outside the repository worktree (for example via `mktemp` under
   the system temp directory), then pass its absolute path via the `path` parameter to `html_preview` and
   `html_render` instead of repeatedly inlining the full `html` string in tool calls.

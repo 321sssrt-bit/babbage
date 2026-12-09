@@ -985,6 +985,92 @@ else:
         if p.returncode == 0 or any(repo_tmp.glob("*.html")):
             errors.append("render-card.py must refuse a default temp dir inside a Git worktree")
 
+# handover-state.py: zero-daemon immutable snapshot, append-only ledger, fail-closed verify and pointer rendering.
+hs_script = console_root / "scripts/handover-state.py"
+if not hs_script.is_file() or not os.access(hs_script, os.X_OK):
+    errors.append("babbage/scripts/handover-state.py must exist and be executable")
+elif "os.replace(" in hs_script.read_text(encoding="utf-8"):
+    errors.append("handover-state.py must use os.link (never os.replace)")
+else:
+    import hashlib, stat
+    with tempfile.TemporaryDirectory() as td:
+        tmp = pathlib.Path(td).resolve()
+        hs_env = {**os.environ, "XDG_STATE_HOME": str(tmp / "state")}
+        pid, bid = "proj-中文", "batch-gen1"
+        exp_hash = hashlib.sha256(json.dumps([pid, bid], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
+        def _hs(*args: str, stdin: str = "", cwd: pathlib.Path = tmp) -> subprocess.CompletedProcess[str]:
+            return subprocess.run([str(hs_script), *args], input=stdin, cwd=str(cwd), env=hs_env, capture_output=True, text=True)
+        def _app(gen: int, ev: str, did: str, st: str, exp: str, txt: str) -> subprocess.CompletedProcess[str]:
+            return _hs("append", "--project-id", pid, "--batch-id", bid, "--generation", str(gen), "--event-id", ev, "--decision-id", did, "--scope", "batch", "--status", st, "--expiry", exp, "--evidence-ref", "user:1", "--text", txt)
+        if any(_app(1, f"eb{i}", "d0", "active", exp, txt).returncode == 0 for i, (exp, txt) in enumerate((("none", "a\tb"), ("none", "a\nb")))):
+            errors.append("handover-state.py must reject tabs and newlines in ledger fields")
+        for row_t in ((1, "e1", "d-keep", "active", "none", "v1"), (1, "e2", "d-keep", "active", "none", "v2"), (1, "e3", "d-exp", "active", "2026-12-08T11:00:00Z", "past"), (1, "e4", "d-soon", "active", "2026-12-08T13:00:00.5Z", "soon"), (1, "e5", "d-ev", "active", "event:after-merge", "wait"), (1, "e6", "d-sup", "superseded", "none", "in ledger")):
+            if _app(*row_t).returncode != 0: errors.append(f"handover-state.py append {row_t[1]} failed")
+        if _app(1, "e2", "d-keep", "active", "none", "v2").returncode != 0 or _app(1, "e2", "d-keep", "active", "none", "diff").returncode == 0:
+            errors.append("handover-state.py event_id replay idempotency/conflict check failed")
+        board_item = {
+            "Train": "train-1", "Wave": 1, "Runtime Mode": "auto", "Report Delivery": "Queue", "Ticket": "#10+#11", "Co-dispatch Overlap": "src/core.py", "Member Ticket State": {"#10": "coding", "#11": "coding"},
+            "Allowed Files": ["src/core.py"], "PR": "https://example.com/pr/1", "Origin": "Dispatched", "Train Type": "Code Train", "Visual Workflow": "yes", "Status": "Watching", "PR Repair Batches Used": 1,
+            "Resource Lock": "gpu-0:train-1", "Clean Rebase Records": [{"old_base": "a"*40, "old_head": "b"*40, "new_base": "c"*40, "new_head": "d"*40, "gate_result": "pass"}],
+        }
+        base_state = {
+            "Skill dir": "/opt/babbage", "Tower Runtime Mode": "full-access", "Routing Cooldowns": [], "Pool Cursors": {}, "Project Ledger": "none", "Batch State": "Continuous Advance", "Authorized Ticket Scope": "#10-#12",
+            "Target Base": "main", "Merged Batch Tickets": ["#9"], "In-Flight Board": [board_item], "Active Direct Subagents": [], "Pending Work": {"launch_reservations": [{"key": "k1"}], "post_archive_obligations": [{"ticket": "#9", "visual": "pending"}]},
+        }
+        cwd_a, cwd_b = tmp / "cwd-a", tmp / "cwd-b"; cwd_a.mkdir(); cwd_b.mkdir()
+        w1 = _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "1", "--launch-id", "req-1", "--as-of", "2026-12-08T12:00:00Z", "--input", "-", stdin=json.dumps(base_state), cwd=cwd_a)
+        if w1.returncode != 0: errors.append(f"handover-state.py write failed: {w1.stderr.strip()}")
+        else:
+            meta = json.loads(w1.stdout); snap_p = pathlib.Path(meta["path"]); sdir = snap_p.parent; ledger_p = sdir / "decisions.tsv"
+            sealed_d = {d["decision_id"]: d["text"] for d in json.loads(snap_p.read_text(encoding="utf-8"))["User Decisions"]}
+            if meta["scope_hash"] != exp_hash or snap_p.name != "gen-1-req-1.json" or sealed_d != {"d-keep": "v2", "d-soon": "soon", "d-ev": "wait"} or stat.S_IMODE(sdir.stat().st_mode) != 0o700 or stat.S_IMODE(snap_p.stat().st_mode) != 0o600 or stat.S_IMODE(ledger_p.stat().st_mode) != 0o600:
+                errors.append(f"handover-state.py scope-hash/perms/sealed-fold mismatch: {sealed_d}")
+            w1_dup = _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "1", "--launch-id", "req-1", "--as-of", "2026-12-08T12:00:00Z", "--input", "-", stdin=json.dumps(base_state), cwd=cwd_b)
+            w1_mut = _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "1", "--launch-id", "req-1", "--as-of", "2026-12-08T12:00:00Z", "--input", "-", stdin=json.dumps({**base_state, "Target Base": "dev"}))
+            w1_cmp = _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "1", "--launch-id", "req-2", "--as-of", "2026-12-08T12:00:00Z", "--input", "-", stdin=json.dumps(base_state))
+            if w1_dup.returncode != 0 or json.loads(w1_dup.stdout)["status"] != "idempotent" or w1_mut.returncode == 0 or w1_cmp.returncode == 0:
+                errors.append("handover-state.py write-once idempotency/mutation/competing-id check failed")
+            if _app(1, "e-ret", "d-ret", "active", "none", "nope").returncode == 0 or _app(2, "e7", "d-ev", "closed", "none", "merged").returncode != 0 or _app(2, "e8", "d-late", "active", "none", "late rule").returncode != 0:
+                errors.append("handover-state.py retired-gen block or gen 2 late append failed")
+            rd = _hs("read", "--snapshot", str(snap_p), "--project-id", pid, "--batch-id", bid, "--generation", "1", "--launch-id", "req-1", "--sha256", meta["sha256"], "--as-of", "2026-12-08T14:00:00Z")
+            if rd.returncode != 0: errors.append(f"handover-state.py read failed: {rd.stderr.strip()}")
+            else:
+                ro = json.loads(rd.stdout); got_d = {d["decision_id"]: d["text"] for d in ro["User Decisions"]}
+                if got_d != {"d-keep": "v2", "d-late": "late rule"} or ro["late_events_applied"] != 2 or ro["In-Flight Board"][0]["Clean Rebase Records"][0]["new_head"] != "d"*40 or ro["Pending Work"]["post_archive_obligations"][0]["visual"] != "pending":
+                    errors.append(f"handover-state.py fold/overlay or field preservation mismatch: {got_d}")
+            for label, bad_p in (
+                ("wrong-sha", _hs("read", "--snapshot", str(snap_p), "--project-id", pid, "--batch-id", bid, "--generation", "1", "--launch-id", "req-1", "--sha256", "0"*64, "--as-of", "2026-12-08T14:00:00Z")),
+                ("wrong-gen", _hs("read", "--snapshot", str(snap_p), "--project-id", pid, "--batch-id", bid, "--generation", "2", "--launch-id", "req-1", "--sha256", meta["sha256"], "--as-of", "2026-12-08T14:00:00Z")),
+                ("missing", _hs("read", "--snapshot", str(sdir / "gen-9-x.json"), "--project-id", pid, "--batch-id", bid, "--generation", "9", "--launch-id", "x", "--sha256", "0"*64, "--as-of", "2026-12-08T14:00:00Z")),
+                ("drain-set", _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "2", "--launch-id", "req-d", "--as-of", "2026-12-08T15:00:00Z", "--input", "-", stdin=json.dumps({**base_state, "Drain Set": ["t1"]}))),
+                ("bad-rebase", _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "2", "--launch-id", "req-r", "--as-of", "2026-12-08T15:00:00Z", "--input", "-", stdin=json.dumps({**base_state, "In-Flight Board": [{**board_item, "Clean Rebase Records": [{"old_base": "a"}]}]}))),
+                ("runner-nolock", _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "2", "--launch-id", "req-l", "--as-of", "2026-12-08T15:00:00Z", "--input", "-", stdin=json.dumps({**base_state, "In-Flight Board": [{**board_item, "Ticket": "none", "Train Type": "Runner Train", "Status": "Frozen Dirty", "Resource Lock": True}]}))),
+                *((f"co-{i}", _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "2", "--launch-id", f"req-c{i}", "--as-of", "2026-12-08T15:00:00Z", "--input", "-", stdin=json.dumps({**base_state, "In-Flight Board": [{**board_item, "Member Ticket State": bad_mts}]}))) for i, bad_mts in enumerate(("#10+#11", "#10 -> none, #11 -> none"))),
+            ):
+                if bad_p.returncode == 0: errors.append(f"handover-state.py fail-closed missed {label}")
+            race_in = tmp / "race-in.json"; race_in.write_text(json.dumps(base_state), encoding="utf-8")
+            p_a = subprocess.Popen([str(hs_script), "write", "--project-id", pid, "--batch-id", bid, "--generation", "2", "--launch-id", "race-a", "--as-of", "2026-12-08T15:00:00Z", "--input", str(race_in)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=hs_env)
+            p_b = subprocess.Popen([str(hs_script), "write", "--project-id", pid, "--batch-id", bid, "--generation", "2", "--launch-id", "race-b", "--as-of", "2026-12-08T15:00:00Z", "--input", str(race_in)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=hs_env)
+            if sorted((p_a.wait() == 0, p_b.wait() == 0)) != [False, True]:
+                errors.append(f"handover-state.py concurrent race failed: rc=({p_a.returncode}, {p_b.returncode})")
+            w1_after = _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "1", "--launch-id", "req-1", "--as-of", "2026-12-08T12:00:00Z", "--input", "-", stdin=json.dumps(base_state))
+            if w1_after.returncode != 0 or json.loads(w1_after.stdout)["status"] != "idempotent":
+                errors.append(f"handover-state.py gen-1 exact replay after gen-2 failed: {w1_after.stderr}")
+            pt = _hs("render-pointer", "--snapshot", str(snap_p))
+            if pt.returncode != 0 or len(pt.stdout.splitlines()) > 30 or len(pt.stdout) > 2500 or any(tok not in pt.stdout for tok in ("Generation: Gen 2", str(snap_p), meta["sha256"], pid, bid, "req-1")) or "Project Ledger:" in pt.stdout or "Active Direct Subagents:" in pt.stdout:
+                errors.append(f"handover-state.py render-pointer failed: {pt.stdout} {pt.stderr}")
+            big_w = _hs("write", "--project-id", pid, "--batch-id", "batch-big", "--generation", "1", "--launch-id", "req-big", "--as-of", "2026-12-08T12:00:00Z", "--input", "-", stdin=json.dumps({**base_state, "Target Base": "x" * 2400}))
+            opt_w = _hs("write", "--project-id", pid, "--batch-id", "batch-opt", "--generation", "1", "--launch-id", "req-opt", "--as-of", "2026-12-08T12:00:00Z", "--input", "-", stdin=json.dumps({**base_state, "Target Base": "main", "Project Ledger": "y" * 2400}))
+            opt_pt = _hs("render-pointer", "--snapshot", json.loads(opt_w.stdout)["path"]) if opt_w.returncode == 0 else None
+            if big_w.returncode == 0 or list((tmp / "state").rglob("gen-1-req-big.json")) or opt_pt is None or opt_pt.returncode != 0 or len(opt_pt.stdout) > 2500 or "Project Ledger:" in opt_pt.stdout:
+                errors.append("handover-state.py pointer pre-check or optional omission failed")
+            snap_p.write_text(snap_p.read_text(encoding="utf-8").replace("Continuous Advance", "Stopped", 1), encoding="utf-8")
+            tam = _hs("read", "--snapshot", str(snap_p), "--project-id", pid, "--batch-id", bid, "--generation", "1", "--launch-id", "req-1", "--sha256", meta["sha256"], "--as-of", "2026-12-08T14:00:00Z")
+            if tam.returncode == 0 or "sha256 mismatch" not in tam.stderr: errors.append("handover-state.py must fail closed on tampered snapshot")
+            ledger_p.unlink(); miss_a, miss_w = _app(3, "e9", "d-x", "active", "none", "x"), _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "3", "--launch-id", "req-3", "--as-of", "2026-12-08T16:00:00Z", "--input", "-", stdin=json.dumps(base_state))
+            (sdir / "gen-3-corrupt.json").write_text('{"schema":', encoding="utf-8")
+            if miss_a.returncode == 0 or "missing decisions.tsv" not in miss_a.stderr or miss_w.returncode == 0 or "missing decisions.tsv" not in miss_w.stderr or _hs("render-pointer", "--snapshot", str(sdir / "gen-3-corrupt.json")).returncode == 0: errors.append("handover-state.py missing-ledger or truncated-snapshot check failed")
+
 if not (root / ".gitignore").is_file():
     errors.append("missing .gitignore")
 else:
@@ -2415,14 +2501,14 @@ def check_train_compat(docs: dict[str, str]) -> list[str]:
     if "`=car`" not in docs.get("babbage/docs/routing.example.md", ""):
         errs.append("babbage/docs/routing.example.md: must retain frozen `=car` syntax")
     handover = docs.get("babbage/docs/handover.md", "")
-    tmpl_m = re.search(r"```\n(.*?)\n```", handover, re.S)
-    tmpl = tmpl_m.group(1) if tmpl_m else ""
-    for req in ("- Train:", "Train Type: <Code Train | Read-only Train | Sweeper | Runner Train>", "Visual Workflow: <yes | no>"):
-        if req not in tmpl:
-            errs.append(f"babbage/docs/handover.md: template missing `{req}`")
-    for forbidden in ("Car Type:", "Visual Car"):
-        if forbidden in tmpl:
-            errs.append(f"babbage/docs/handover.md: template must emit Train fields, not `{forbidden}`")
+    outgoing_sec = re.search(r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)", handover)
+    outgoing_txt = outgoing_sec[0] if outgoing_sec else ""
+    for req in ("`Train`", "`Train Type`", "`Visual Workflow`"):
+        if req not in outgoing_txt:
+            errs.append(f"babbage/docs/handover.md: section 2 missing snapshot Train field {req}")
+    for forbidden in ("Car Type", "Visual Car"):
+        if forbidden in outgoing_txt:
+            errs.append(f"babbage/docs/handover.md: section 2 must emit Train fields, not `{forbidden}`")
     incoming_sec = re.search(INCOMING_SEC_RE, handover)
     for req in ("`Transferred Cars`", "`Car`", "`Car Type`", "`Code Car`", "`Visual Car`", "`Read-only Car`"):
         if not incoming_sec or req not in incoming_sec[0]:
@@ -2455,7 +2541,7 @@ for label, rel, sec_re, tok in (
     ("guide =car", "babbage/docs/routing-guide.md", EFFORT_GUIDE_SEC_RE, "`=car`"),
     ("example =car", "babbage/docs/routing.example.md", r"(?s).*", "`=car`"),
     ("handover compat Car Type", "babbage/docs/handover.md", INCOMING_SEC_RE, "`Car Type`"),
-    ("handover template Train Type", "babbage/docs/handover.md", r"(?s)```\n.*?\n```", "Train Type: <Code Train | Read-only Train | Sweeper | Runner Train>"),
+    ("handover outgoing Train Type", "babbage/docs/handover.md", r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)", "`Train Type`"),
 ):
     mutated = {**train_docs, rel: _strip_from_section(train_docs[rel], sec_re, tok)}
     if not check_train_compat(mutated):
@@ -2785,6 +2871,25 @@ COLD_START_SEC_CHECKS = (
         ),
         (),
     ),
+    (
+        "babbage/docs/roles/coder.md",
+        r"(?ms)^# Coder Role\n.*?(?=^## |\Z)",
+        (
+            r"\[Outbound Check\]\(\.\./outbound\.md\)[^;]*before[^;]*commit[^;]*push",
+            r"\[PR Operations\]\(\.\./pr-ops\.md\)[^.]*Step 4",
+        ),
+        (),
+    ),
+    (
+        "babbage/docs/roles/coder.md",
+        r"(?ms)^## Boundaries\n.*?(?=^## |\Z)",
+        (
+            r"Brief `Required Reads`",
+            r"(?i)`<skill-dir>` docs only (?:upon|when) entering the step linking them",
+            r"(?i)(?:>200|over 200) lines or (?:>16|16) KB[^.]*search[^.]*line numbers[^.]*bounded (?:slices|line ranges)[^.]*never dump or concatenate whole files",
+        ),
+        (r"allowed files,\s*`<skill-dir>` docs,",),
+    ),
 )
 
 def check_cold_start_overhead_contract(docs: dict[str, str]) -> list[str]:
@@ -2830,6 +2935,14 @@ cold_start_ok_fixture = {
         "## 4. Model Family Diversity and Review Fallback\n"
         "For routine dispatch use the `Model Family` column directly; skip `routing-guide.md` unless an override requires it "
         "([Routing Guide](routing-guide.md#1-model-family-diversity-and-review-mode)).\n"
+    ),
+    "babbage/docs/roles/coder.md": (
+        "# Coder Role\n"
+        "Read [Common Discipline](common-discipline.md) first (stage-gate other docs per Boundary 2).\n"
+        "- Stage docs: [Outbound Check](../outbound.md) before commit or push; [PR Operations](../pr-ops.md) at Step 4.\n"
+        "## Boundaries\n"
+        "2. Read Brief `Required Reads`, allowed files, and adjacent code. Read `<skill-dir>` docs only when entering the step linking them. "
+        "For source/test files over 200 lines or 16 KB, search line numbers first and read bounded line ranges; never dump or concatenate whole files.\n"
     ),
 }
 if check_cold_start_overhead_contract(cold_start_ok_fixture):
@@ -2905,6 +3018,26 @@ for label, mutated, expected_err in (
         {**cold_start_ok_fixture, "babbage/docs/routing.md": cold_start_ok_fixture["babbage/docs/routing.md"].replace("For routine dispatch use the `Model Family` column directly; skip `routing-guide.md` unless an override requires it ([Routing Guide](routing-guide.md#1-model-family-diversity-and-review-mode)).", "See [Routing Guide](routing-guide.md#1-model-family-diversity-and-review-mode).")},
         "Model Family",
     ),
+    (
+        "missing coder pr-ops stage label",
+        {**cold_start_ok_fixture, "babbage/docs/roles/coder.md": cold_start_ok_fixture["babbage/docs/roles/coder.md"].replace("at Step 4", "upfront")},
+        "PR Operations",
+    ),
+    (
+        "missing coder outbound stage label",
+        {**cold_start_ok_fixture, "babbage/docs/roles/coder.md": cold_start_ok_fixture["babbage/docs/roles/coder.md"].replace("before commit or push", "at release")},
+        "Outbound Check",
+    ),
+    (
+        "broad coder skill-dir read regression",
+        {**cold_start_ok_fixture, "babbage/docs/roles/coder.md": cold_start_ok_fixture["babbage/docs/roles/coder.md"].replace("allowed files, and adjacent code.", "allowed files, `<skill-dir>` docs, and adjacent code.")},
+        "must not match",
+    ),
+    (
+        "missing coder large-file slice rule",
+        {**cold_start_ok_fixture, "babbage/docs/roles/coder.md": cold_start_ok_fixture["babbage/docs/roles/coder.md"].replace("over 200 lines or 16 KB", "large files")},
+        "lines or",
+    ),
 ):
     if not any(expected_err in e for e in check_cold_start_overhead_contract(mutated)):
         errors.append(f"cold-start overhead contract self-check missed: {label}")
@@ -2935,6 +3068,146 @@ for label, rel, old in (
     if not check_card_doc_contract({**root_doc_files, rel: root_doc_files[rel].replace(old, "")}):
         errors.append(f"render-card doc contract self-check missed: {label}")
 
+# HTML cards default strictly to human decision points; routine In-Flight Board and monitoring stay plain text.
+_HTML_SENT = r"(?:[^.]|\.(?!\s|$))*"
+HTML_CARD_SCOPE_CHECKS = (
+    (
+        "babbage/SKILL.md",
+        r"(?ms)^## 5\. Reporting\n.*?(?=^## |\Z)",
+        (
+            rf"(?i)`html_preview`{_HTML_SENT}`html_render`{_HTML_SENT}`path`{_HTML_SENT}only at human decision points{_HTML_SENT}explicit request",
+            rf"(?i)plain text{_HTML_SENT}routine In-Flight Board{_HTML_SENT}monitoring rounds",
+        ),
+        (
+            r"(?i)for candidate lists,\s*closeouts,\s*the In-Flight Board",
+            rf"(?i)by default only{_HTML_SENT}(?:`board`|In-Flight Board)",
+        ),
+    ),
+    (
+        "babbage/docs/dispatch-reference.md",
+        r"(?ms)^## HTML Card Rendering\n.*?(?=^## |\Z)",
+        (
+            rf"(?i)HTML cards by default only at human decision points{_HTML_SENT}`candidates`{_HTML_SENT}`visual`{_HTML_SENT}`closeout`{_HTML_SENT}human{_HTML_SENT}`cleanup`{_HTML_SENT}`retro`",
+            rf"(?i)do not render HTML cards by default for routine `In-Flight Board`{_HTML_SENT}monitoring rounds{_HTML_SENT}plain text",
+            rf"(?i)render{_HTML_SENT}`board`{_HTML_SENT}`closeout`{_HTML_SENT}structure/dependency diagrams{_HTML_SENT}user explicitly asks",
+        ),
+        (
+            rf"(?i)by default only{_HTML_SENT}(?:`board`|In-Flight Board)",
+        ),
+    ),
+)
+
+def check_html_card_scope_contract(docs: dict[str, str]) -> list[str]:
+    errs: list[str] = []
+    for rel, sec_re, req_pats, forbid_pats in HTML_CARD_SCOPE_CHECKS:
+        sec_m = re.search(sec_re, docs.get(rel, ""))
+        if not sec_m:
+            errs.append(f"{rel}: missing expected HTML card scope section")
+            continue
+        flat = " ".join(sec_m[0].split())
+        errs += [f"{rel}: html-card-scope contract missing /{pat}/" for pat in req_pats if not re.search(pat, flat)]
+        errs += [f"{rel}: html-card-scope contract must not match /{pat}/" for pat in forbid_pats if re.search(pat, flat)]
+    return errs
+
+errors.extend(check_html_card_scope_contract(root_doc_files))
+html_card_scope_ok_fixture = {
+    "babbage/SKILL.md": (
+        "## 5. Reporting\n"
+        "Use `html_preview` then `html_render` by `path` only at human decision points or on explicit request "
+        "(including for the In-Flight Board) per [HTML Card Rendering](docs/dispatch-reference.md#html-card-rendering); "
+        "use plain text for routine In-Flight Board updates and monitoring rounds.\n"
+    ),
+    "babbage/docs/dispatch-reference.md": (
+        "## HTML Card Rendering\n"
+        "- Render HTML cards by default only at human decision points: `candidates`, `visual`, `closeout` when human "
+        "sign-off is required, `cleanup`, and `retro`.\n"
+        "- Do not render HTML cards by default for routine `In-Flight Board` updates or scheduled monitoring rounds; "
+        "report them in plain text.\n"
+        "- Still render `board`, `closeout`, or structure/dependency diagrams when the user explicitly asks.\n"
+    ),
+}
+if check_html_card_scope_contract(html_card_scope_ok_fixture):
+    errors.append("html-card-scope contract self-check rejected compliant fixture (incl. explicit In-Flight Board request)")
+if check_html_card_scope_contract(
+    {
+        **html_card_scope_ok_fixture,
+        "babbage/SKILL.md": html_card_scope_ok_fixture["babbage/SKILL.md"]
+        + "Use `html_render` for dependency diagrams only on explicit request and use plain text for the In-Flight Board on every update.\n",
+    }
+):
+    errors.append("html-card-scope contract self-check rejected compliant plain-text In-Flight Board phrasing")
+for label, rel, mutated_sec, expected_err in (
+    (
+        "SKILL.md restores former default In-Flight Board instruction alongside new policy",
+        "babbage/SKILL.md",
+        html_card_scope_ok_fixture["babbage/SKILL.md"]
+        + "Use `html_preview` then `html_render` by `path` per "
+        "[HTML Card Rendering](docs/dispatch-reference.md#html-card-rendering) for candidate lists, closeouts, "
+        "the In-Flight Board, and structure or dependency diagrams.\n",
+        "must not match",
+    ),
+    (
+        "SKILL.md adds In-Flight Board to default-only scope",
+        "babbage/SKILL.md",
+        html_card_scope_ok_fixture["babbage/SKILL.md"]
+        + "Render HTML cards by default only for candidates and the In-Flight Board.\n",
+        "must not match",
+    ),
+    (
+        "SKILL.md drops human decision points gate",
+        "babbage/SKILL.md",
+        html_card_scope_ok_fixture["babbage/SKILL.md"].replace(
+            "only at human decision points or on explicit request (including for the In-Flight Board)",
+            "for all reports",
+        ),
+        "missing",
+    ),
+    (
+        "SKILL.md drops monitoring rounds plain-text rule",
+        "babbage/SKILL.md",
+        html_card_scope_ok_fixture["babbage/SKILL.md"].replace("updates and monitoring rounds", "updates"),
+        "missing",
+    ),
+    (
+        "dispatch-reference adds board to default scope",
+        "babbage/docs/dispatch-reference.md",
+        html_card_scope_ok_fixture["babbage/docs/dispatch-reference.md"].replace("`candidates`,", "`candidates`, `board`,"),
+        "must not match",
+    ),
+    (
+        "dispatch-reference drops human sign-off qualifier on closeout",
+        "babbage/docs/dispatch-reference.md",
+        html_card_scope_ok_fixture["babbage/docs/dispatch-reference.md"].replace(
+            "`closeout` when human sign-off is required",
+            "`closeout` on every merge",
+        ),
+        "missing",
+    ),
+    (
+        "dispatch-reference drops routine In-Flight Board plain-text ban",
+        "babbage/docs/dispatch-reference.md",
+        html_card_scope_ok_fixture["babbage/docs/dispatch-reference.md"].replace(
+            "- Do not render HTML cards by default for routine `In-Flight Board` updates or scheduled monitoring rounds; "
+            "report them in plain text.\n",
+            "- Render the In-Flight Board card on each update.\n",
+        ),
+        "missing",
+    ),
+    (
+        "dispatch-reference drops explicit user request exception",
+        "babbage/docs/dispatch-reference.md",
+        html_card_scope_ok_fixture["babbage/docs/dispatch-reference.md"].replace(
+            "- Still render `board`, `closeout`, or structure/dependency diagrams when the user explicitly asks.\n",
+            "- Never render `board` cards.\n",
+        ),
+        "missing",
+    ),
+):
+    mutated = {**html_card_scope_ok_fixture, rel: mutated_sec}
+    got = check_html_card_scope_contract(mutated)
+    if mutated[rel] == html_card_scope_ok_fixture[rel] or not any(expected_err in e for e in got):
+        errors.append(f"html-card-scope contract self-check missed: {label}")
+
 # Retro Trace Shard budget and analysis guardrails: one compact contract per section, link handover thresholds.
 RETRO_REF = "babbage/docs/retro-reference.md"
 RETRO_TRACE_CHECKS = (
@@ -2947,6 +3220,7 @@ RETRO_TRACE_CHECKS = (
         r"(?i)only within one driver", r"(?i)same Track and \[PR Budget\]\(pr-budget\.md\)[^.]*same SHA", r"(?i)at least n = \d+", r"(?i)never delete a rule only because no trigger",
         r"(?i)safety, outbound, irreversible-action and ADR rules", r"(?i)out of Train role docs and Briefs",
         r"(?i)public Ticket drafts describe patterns",
+        r"(?i)6\.\s+(?:\*\*)?Structural root-cause and subtraction check\.(?:\*\*)?[^.]*bloat,\s*repetition or workflow friction[^.]*deleting redundant rules \(within guardrail 3\),\s*externalizing structured state or adding a deterministic script[^.]*new prompt clauses only when",
     )),
     ("babbage-retro/SKILL.md", r"(?ms)^## 2\. .*?(?=^## )", (r"`Trace Shard`", r"retro-reference\.md#1-")),
 )
@@ -2974,24 +3248,109 @@ for label, rel, old, new in (
     ("missing stratification", RETRO_REF, "same Track and [PR Budget](pr-budget.md) `VERDICT`", "available samples"),
     ("missing ADR exemption", RETRO_REF, "irreversible-action and ADR rules", "irreversible-action rules"),
     ("missing Goodhart guard", RETRO_REF, "out of Train role docs and Briefs", "in Briefs"),
+    ("missing guardrail 6 subtraction check", RETRO_REF, "deleting redundant rules (within guardrail 3), externalizing structured state", "adding a new prompt rule"),
     ("missing SKILL pointer", "babbage-retro/SKILL.md", "`Trace Shard`", "trace shard"),
 ):
     mutated = {**root_doc_files, rel: root_doc_files[rel].replace(old, new)}
     if mutated[rel] == root_doc_files[rel] or not check_retro_trace_contract(mutated):
         errors.append(f"retro trace contract self-check missed: {label}")
 
-# Tower Handover thresholds, self-retirement, predecessor isolation and bounded Train monitoring.
+# Retro two-stage decision gate: no Stage 1 drafts, no unapproved Stage 2 writes.
+RETRO_GATE_CHECKS = (
+    (
+        "babbage-retro/SKILL.md",
+        r"(?ms)^## 4\. .*?(?=^## |\Z)",
+        (
+            r"retro-reference\.md#2-two-stage-decision-gate\)",
+            r"(?i)Stage 1[^;]*;\s*(?:\*\*)?never emit full Ticket drafts;\s*stop for direction approval(?:\*\*)?\s*\(allows Stage 2 drafting only,\s*no external writes\)",
+            r"(?i)Stage 2[^;]*After direction approval,.*?babbage-tickets/SKILL\.md\)[^;]*;\s*(?:\*\*)?stop for explicit publish approval(?:\*\*)?\s*before external writes",
+        ),
+    ),
+    (
+        RETRO_REF,
+        r"(?ms)^### Stage 1:.*?(?=^### |\Z)",
+        (
+            r"(?i)symptom-level patches vs\. structural or subtractive alternatives",
+            r"(?i)Never emit full Ticket drafts in Stage 1",
+            r"(?i)Stop and wait for explicit user confirmation of scope and direction",
+            r"(?i)Direction approval authorizes in-chat Ticket drafting in Stage 2 only;\s*it never authorizes external writes",
+        ),
+    ),
+    (
+        RETRO_REF,
+        r"(?ms)^### Stage 2:.*?(?=^### |\Z)",
+        (
+            r"(?i)only after explicit user confirmation of the Stage 1 scope and direction",
+            r"(?i)babbage-tickets/SKILL\.md\),[^.]*target GitHub repository,\s*labels and dependencies",
+            r"(?i)Stop and wait for explicit publish approval before any external write",
+            r"(?i)Outbound Check\]\(outbound\.md\)[^.]*Ticket title and body",
+        ),
+    ),
+)
+
+def check_retro_gate_contract(docs: dict[str, str]) -> list[str]:
+    errs: list[str] = []
+    for rel, sec_re, req_pats in RETRO_GATE_CHECKS:
+        sec_m = re.search(sec_re, docs.get(rel, ""))
+        if not sec_m:
+            errs.append(f"{rel}: missing expected retro decision-gate section")
+            continue
+        flat = " ".join(sec_m[0].split())
+        errs += [f"{rel}: retro decision-gate contract missing /{pat}/" for pat in req_pats if not re.search(pat, flat)]
+    return errs
+
+errors.extend(check_retro_gate_contract(root_doc_files))
+for label, rel, pat, repl in (
+    ("SKILL allows premature Stage 1 drafts", "babbage-retro/SKILL.md", r"never emit full Ticket drafts", "emit full Ticket drafts"),
+    ("SKILL allows external writes on Stage 1 approval", "babbage-retro/SKILL.md", r"allows Stage 2 drafting only,\s*no external\s+writes", "allows Stage 2 drafting and external writes"),
+    ("SKILL drops Stage 2 publish approval stop", "babbage-retro/SKILL.md", r"stop for explicit publish approval", "proceed to external writes"),
+    ("retro ref allows premature Stage 1 drafts", RETRO_REF, r"Never emit full Ticket drafts in Stage 1", "Emit full Ticket drafts in Stage 1"),
+    ("retro ref conflates direction and publish approval", RETRO_REF, r"it never authorizes external writes", "it authorizes external writes"),
+    ("retro ref drops Stage 2 publish approval stop", RETRO_REF, r"Stop and wait for explicit publish approval before any external write", "Publish approved direction immediately"),
+    ("retro ref drops Stage 2 outbound check", RETRO_REF, r"pass \[Outbound Check\]\(outbound\.md\) for each new Ticket title and body", "skip checks for each new Ticket title and body"),
+):
+    mutated = {**root_doc_files, rel: re.sub(pat, repl, root_doc_files[rel], count=1)}
+    if mutated[rel] == root_doc_files[rel] or not check_retro_gate_contract(mutated):
+        errors.append(f"retro decision-gate contract self-check missed: {label}")
+
+# Tower Handover thresholds, snapshot/pointer transfer, self-retirement, predecessor isolation and bounded monitoring.
 HANDOVER_REF = "babbage/docs/handover.md"
+HANDOVER_MAX_LINES = 140
+HANDOVER_POINTER_REQUIRED = (
+    ("Header", r"^\[Tower Handover v2\] Read <skill-dir>/SKILL\.md and <skill-dir>/docs/handover\.md, then take over as Tower\.$"),
+    ("Pointer Schema", r"^Pointer Schema: babbage\.handover\.pointer\.v1$"),
+    ("Skill dir", r"^Skill dir:[ \t]*\S"),
+    ("Generation", r"^Generation: Gen <n>$"),
+    ("Project ID", r"^Project ID:[ \t]*\S"),
+    ("Batch ID", r"^Batch ID:[ \t]*\S"),
+    ("Snapshot Generation", r"^Snapshot Generation:[ \t]*\S"),
+    ("Launch Request ID", r"^Launch Request ID:[ \t]*\S"),
+    ("Snapshot Path", r"^Snapshot Path:[ \t]*\S"),
+    ("Snapshot SHA-256", r"^Snapshot SHA-256:[ \t]*\S"),
+    ("As Of", r"^As Of:[ \t]*\S"),
+    ("Batch State", r"^Batch State:[ \t]*\S"),
+    ("Target Base", r"^Target Base:[ \t]*\S"),
+)
 HANDOVER_CONTRACT_CHECKS = (
     (HANDOVER_REF, r"(?ms)^## 1\. Checkpoints and Thresholds\n.*?(?=^## )", (
         r"(?i)before each Train launch", r"(?i)end of every turn while a `Drain Set`", r"`itemCount >= 450`",
         r"`itemCount >= 600`[^.]*`context compaction`", r"(?i)even while draining", r"(?i)every effective wakeup",
         r"no further `t3_thread_launch` or `delegate_task`[^.]*except the handover's own `t3_thread_launch`",
         r"(?i)shrink-only `Drain Set`[^:]*: only `Queue` Trains that are `Watching` with an open PR",
-        r"(?i)Takeover debounce:\*\*[^.;]*formal handover", r"(?i)`Drain Set`[^.]*never enters the handover template",
+        r"(?i)Takeover debounce:\*\*[^.;]*first turn[^.;]*formal handover", r"(?i)`Drain Set`[^.]*current-gen only[^.]*never enters the handover snapshot",
     ), (r"runCount`?\s*(?:>=|≥|>)",)),
     (HANDOVER_REF, r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)", (
+        r"<skill-dir>/scripts/handover-state\.py.*?`projectId` = thread metadata; `batchId` = Gen 1's verified `threadId`, unchanged across gens/retries \(`--project-id`, `--batch-id`, `--generation`\)",
+        r"decisions\.tsv",
+        r"handover-state\.py append[^.]*`User Decisions`[^.]*never inline",
+        r"`Wave`, `Runtime Mode`, `Report Delivery`.*?`Ticket`.*?`Test Infrastructure Authorization`, `Allowed Files`, `Isolated Resources`, `PR`, `Origin`",
         r"per-Train progress markers, next check times and no-progress counts",
+        r"handover-state\.py write[^.]*final state mutation",
+        r"handover-state\.py render-pointer[^.]*`≤ 30` lines / `≤ 2,500` chars[^.]*fail before launch without truncation",
+        r"`\[A-Za-z0-9\._-\]\{1,128\}`",
+        r"Uncertain delivery retries with the exact same snapshot (?:and|&) `clientRequestId`",
+        r"confirmed failure[^.]*stay on duty in-session for stops, brakes and late decisions.*?never `write` a second `launchRequestId` or `append` to `decisions\.tsv` for the sealed gen",
+        r"On success[^.]*route later stops/decisions to `Gen g\+1`",
     ), ()),
     (HANDOVER_REF, r"(?ms)^## 3\. Retire the Outgoing Tower\n.*?(?=^## |\Z)", (
         r'After presenting the successor link[^.]*`t3_thread_organize` with only `action: "unpin"`',
@@ -3003,6 +3362,9 @@ HANDOVER_CONTRACT_CHECKS = (
         r"Read only `SKILL\.md`, this file and any listed Project Ledger",
         r"Without an explicit user request, never read, wait on, inspect the queues of, or organize any predecessor Tower",
         r"Ignore legacy `Outgoing Tower`, `Outgoing Towers`, `Transferred Trains`",
+        r"`\[Tower Handover v2\]`.*?`Pointer Schema: babbage\.handover\.pointer\.v1` and `Generation == Snapshot Generation \+ 1` before claiming Trains, then run `handover-state\.py read` checking `sha256`, `generation` \(`Snapshot Generation`\), `projectId`, `batchId`, `launchRequestId` at `--as-of <current UTC takeover time>`",
+        r"fail closed — stop and report without legacy fallback, empty batch or predecessor reads",
+        r"read-only legacy parsing only on a positive `\[Tower Handover\]` match \(no `v2`/pointer headers",
         r"After pinning and verifying identity[^.]*claim each in-flight `Queue` Train",
         r"Pull reports for `Pull Reports` Trains with `t3_thread_read` on their Train threads",
         r"pending-decision PR[^.]*link only[^.]*\. Defer full checks",
@@ -3017,24 +3379,46 @@ HANDOVER_CONTRACT_CHECKS = (
         r"\*\*`Queue`\.\*\*[^.]*\. Arm a silence check[^,]*`PR-only Brake`[^,]*expects a Train report",
         r"one deduplicated one-shot `schedule_task` for both modes",
         r"`t3_thread_read` immediately on each still-eligible Train whose next check time is at or before now",
-        r"At `4` such checks[^.]*escalate", r"Cancel the timer via `delete_scheduled_task` on handover, on `Stopped`",
+        r"process each usable report once[^.]*reset on progress; increment on no-progress checks", r"At `4` such checks[^.]*stop monitoring that Train[^.]*escalate\.", r"If scheduling is unavailable, report which Trains lack a silence check\.", r"Cancel the timer via `delete_scheduled_task` on handover, on `Stopped`, or when none remain eligible",
     ), ()),
     ("babbage/docs/dispatch-reference.md", r"(?ms)^## Thread Identity Self-Check\n.*?(?=^## )", (), (
         r"Cross-driver Tool Approval Limits",
     )),
+    ("babbage/docs/dispatch-reference.md", r"(?ms)^## Visual Track Guidance\n.*?(?=^## )", (
+        r"handover snapshot's `Pending Work`[^)]*\(handover\.md#2-outgoing-tower\)",
+    ), ()),
+    ("babbage/docs/dispatch-reference.md", r"(?ms)^## Dispatch Concurrency\n.*?(?=^## )", (
+        r"Decision Ledger[^.]*`User Decisions`[^.]*\(handover\.md#2-outgoing-tower\)[^.]*`decisions\.tsv`[^.]*`handover-state\.py append`",
+    ), ()),
+    ("babbage/docs/pr-ops-branches-recovery.md", r"(?ms)^### Base Divergence and Rebase\n.*?(?=^### |\Z)", (
+        r"structured `Clean Rebase Records` \(`old_base`, `old_head`, `new_base`, `new_head`, `gate_result`\)[^.]*handover snapshot[^)]*\(handover\.md#2-outgoing-tower\)",
+    ), ()),
+    ("babbage/docs/pr-ops-branches-recovery.md", r"(?ms)^### Integration Branches\n.*?(?=^### |\Z)", (
+        r"handover snapshot's `Pending Work`[^)]*\(handover\.md#2-outgoing-tower\)",
+    ), ()),
+    ("babbage/docs/pr-ops-branches-recovery.md", r"(?ms)^### Partial Visual Tickets\n.*?(?=^## |\Z)", (
+        r"handover snapshot's `Pending Work`[^)]*\(handover\.md#2-outgoing-tower\)",
+    ), ()),
+    ("babbage/docs/pr-ops-branches-recovery.md", r"(?ms)^### Optional CI Backoff\n.*?(?=^### |\Z)", (
+        r"handover snapshot's `Pending Work`[^)]*\(handover\.md#2-outgoing-tower\)",
+    ), ()),
 )
 
 def check_handover_contract(docs: dict[str, str]) -> list[str]:
     errs: list[str] = []
-    template_m = re.search(r"```\n(.*?)\n```", docs.get(HANDOVER_REF, ""), re.S)
+    handover_txt = docs.get(HANDOVER_REF, "")
+    line_count = len(handover_txt.splitlines())
+    if line_count > HANDOVER_MAX_LINES:
+        errs.append(f"{HANDOVER_REF}: line count {line_count} exceeds cap {HANDOVER_MAX_LINES}")
+    template_m = re.search(r"```\n(.*?)\n```", handover_txt, re.S)
     template = template_m[1] if template_m else ""
-    for field, pattern in (("Generation", r"^Generation: Gen <n>$"), ("User Decisions", r"^User Decisions:[ \t]*\S")):
+    if len(template.splitlines()) > 30 or len(template) > 2500:
+        errs.append(f"{HANDOVER_REF}: pointer template exceeds 30 lines / 2500 chars")
+    for field, pattern in HANDOVER_POINTER_REQUIRED:
         if not re.search(pattern, template, re.M):
-            errs.append(f"{HANDOVER_REF}: handover template missing `{field}`")
-    if re.search(r"(?im)^\s*(?:-\s+)?(?:Outgoing Towers?|Tower|Transferred (?:Trains|Cars))\s*[:(]", template):
-        errs.append(f"{HANDOVER_REF}: handover template contains a predecessor field")
-    if re.search(r"(?im)^Pending Work:.*\btemporary (?:user )?instructions\b", template):
-        errs.append(f"{HANDOVER_REF}: temporary instructions belong in User Decisions")
+            errs.append(f"{HANDOVER_REF}: pointer template missing `{field}`")
+    if re.search(r"(?im)^\s*(?:-\s+)?(?:Outgoing Towers?|Tower|Transferred (?:Trains|Cars)|Drain Set)\s*[:(]", template):
+        errs.append(f"{HANDOVER_REF}: pointer template contains a predecessor or Drain Set field")
     for rel, sec_re, req_pats, forbid_pats in HANDOVER_CONTRACT_CHECKS:
         sec_m = re.search(sec_re, docs.get(rel, ""))
         if not sec_m:
@@ -3051,16 +3435,30 @@ for label, rel, old, new in (
     ("missing Drain Set", HANDOVER_REF, "shrink-only `Drain Set`", "shrink-only set"),
     ("not shrink-only", HANDOVER_REF, "shrink-only `Drain Set`", "`Drain Set`"),
     ("missing tool ban", HANDOVER_REF, "no further `t3_thread_launch` or `delegate_task`", "no further Train"),
-    ("missing handover exemption", HANDOVER_REF, ", except the handover's own `t3_thread_launch`", ""),
+    ("missing handover exemption", HANDOVER_REF, ", except the handover's own\n  `t3_thread_launch`", ""),
     ("missing per-turn recheck", HANDOVER_REF, "end of every turn while a `Drain Set`", "next checkpoint"),
     ("broad incoming reads", HANDOVER_REF, "Read only `SKILL.md`, this file", "Read the skill, routing table"),
     ("eager pending-decision CI", HANDOVER_REF, "link only on takeover", "pull full checks on takeover"),
-    ("predecessor ledger field", HANDOVER_REF, "Project Ledger: <path or none>",
-     "Outgoing Towers (unarchived):\n- Tower: <threadId and link>\nProject Ledger: <path or none>"),
-    ("predecessor ID field", HANDOVER_REF, "Project Ledger: <path or none>",
-     "Outgoing Tower: <threadId and link>\nProject Ledger: <path or none>"),
-    ("predecessor Train field", HANDOVER_REF, "Project Ledger: <path or none>",
-     "  Transferred Trains: <Train IDs>\nProject Ledger: <path or none>"),
+    ("predecessor ledger field", HANDOVER_REF, "Target Base: <default branch or Integration Branch>",
+     "Outgoing Towers (unarchived):\n- Tower: <threadId and link>\nTarget Base: <default branch or Integration Branch>"),
+    ("predecessor ID field", HANDOVER_REF, "Target Base: <default branch or Integration Branch>",
+     "Outgoing Tower: <threadId and link>\nTarget Base: <default branch or Integration Branch>"),
+    ("predecessor Train field", HANDOVER_REF, "Target Base: <default branch or Integration Branch>",
+     "  Transferred Trains: <Train IDs>\nTarget Base: <default branch or Integration Branch>"),
+    ("Drain Set in pointer", HANDOVER_REF, "Target Base: <default branch or Integration Branch>",
+     "Drain Set: train-1\nTarget Base: <default branch or Integration Branch>"),
+    ("missing pointer sha256", HANDOVER_REF, "Snapshot SHA-256: <64-hex sha256>", "Snapshot Hash: <64-hex sha256>"),
+    ("handover over 140 lines", HANDOVER_REF, "## 5. Bounded Train Monitoring",
+     ("\n" * (HANDOVER_MAX_LINES + 1 - len(root_doc_files[HANDOVER_REF].splitlines()))) + "## 5. Bounded Train Monitoring"),
+    ("missing board req Wave", HANDOVER_REF, "`Wave`, `Runtime Mode`", "`Runtime Mode`"),
+    ("missing gen parity check", HANDOVER_REF, "and `Generation == Snapshot Generation + 1` before claiming Trains", ""),
+    ("missing batchId source", HANDOVER_REF, "Gen 1's verified `threadId`", "current threadId"),
+    ("allow pointer truncation", HANDOVER_REF, "fail before launch without truncation", "truncate oversized fields"),
+    ("allow second launchRequestId", HANDOVER_REF,
+     "never `write` a second `launchRequestId` or `append` to `decisions.tsv` for the sealed gen",
+     "increment attempt and `write` a second `launchRequestId`"),
+    ("allow legacy fallback on corrupt v2", HANDOVER_REF, "fail closed — stop and report without legacy fallback",
+     "fall back to legacy inline parsing"),
     ("predecessor archive read", HANDOVER_REF, "## 4. Incoming Tower\n",
      "## 4. Incoming Tower\n\nRead the predecessor with `t3_thread_read` and archive it once `activeRunId` is null.\n"),
     ("predecessor archive loop", HANDOVER_REF, "## 4. Incoming Tower\n",
@@ -3068,18 +3466,22 @@ for label, rel, old, new in (
     ("added predecessor queue read", HANDOVER_REF, "**Diagnostics.**",
      "**Diagnostics.** On a missed relay, read the predecessor queue via `t3_queue`."),
     ("missing predecessor isolation", HANDOVER_REF,
-     "Without an explicit user request, never read, wait on, inspect the queues of, or organize\nany predecessor Tower.", ""),
+     "Without an explicit user request, never read, wait on, inspect the queues of, or organize any\npredecessor Tower.", ""),
     ("missing self-unpin", HANDOVER_REF, 'with only `action: "unpin"`', ""),
-    ("unconditional self-settle", HANDOVER_REF, "when no direct subagent is\nin flight, no result is waiting to be relayed and owned environment cleanup is complete", "unconditionally"),
+    ("unconditional self-settle", HANDOVER_REF,
+     "when no direct subagent is in flight, no result is waiting to be relayed and owned\ncleanup is complete",
+     "unconditionally"),
     ("missing Train claim", HANDOVER_REF, "claim each in-flight `Queue` Train", "review each in-flight `Queue` Train"),
-    ("missing User Decisions field", HANDOVER_REF, "User Decisions: <", "Notes: <"),
-    ("temporary instructions in Pending Work", HANDOVER_REF, "Pending Work: <queued dispatch requests,",
-     "Pending Work: <temporary instructions (incl. concurrency override), queued dispatch requests,"),
     ("identity routing recheck", "babbage/docs/dispatch-reference.md", "- Write only this verified",
      "- Verify routing under [Cross-driver Tool Approval Limits](routing.md).\n- Write only this verified"),
-    ("missing Queue silence check", HANDOVER_REF, "- **`Queue`.**", "- **Other Trains.**"),
-    ("Queue silence check disabled during brake", HANDOVER_REF, "silence check in `Continuous Advance` or `PR-only Brake`", "silence check in `Continuous Advance`"),
-    ("missing next check time on transfer", HANDOVER_REF, "markers, next check times and no-progress counts", "markers and no-progress counts"),
+    ("dispatch-reference missing Decision Ledger", "babbage/docs/dispatch-reference.md", "Decision\n  Ledger", "handover text"),
+    ("recovery missing snapshot Clean Rebase Records", "babbage/docs/pr-ops-branches-recovery.md",
+     "structured `Clean Rebase Records`", "rebase notes"),
+    ("missing Queue silence check", HANDOVER_REF, "**`Queue`.**", "**Other Trains.**"),
+    ("Queue silence check disabled during brake", HANDOVER_REF,
+     "silence check in `Continuous Advance` or `PR-only Brake`", "silence check in `Continuous Advance`"),
+    ("missing next check time on transfer", HANDOVER_REF, "markers, next check times and\n   no-progress counts",
+     "markers and no-progress counts"),
 ):
     mutated = {**root_doc_files, rel: root_doc_files[rel].replace(old, new)}
     if mutated[rel] == root_doc_files[rel] or not check_handover_contract(mutated):
@@ -3248,7 +3650,7 @@ RUNNER_CONTRACT_CHECKS = (
     ("babbage/docs/thread-titles.md", r"(?ms)^# Thread Titles\n.*", (r"`Run · <run-id>`",)),
     ("babbage/docs/dispatch-reference.md", r"(?ms)^## Pre-Dispatch Brief Check\n.*?(?=^## |\Z)", (r"Runner Train", r"Code, Sweeper and Runner Briefs")),
     ("babbage/docs/handover.md", r"(?ms)^## 1\. Checkpoints and Thresholds\n.*?(?=^## )", (r"PR-less `Runner Train`s",)),
-    ("babbage/docs/handover.md", r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## )", (r"Run ID:", r"Code Ref:", r"Job Handle:", r"Resource Lock:", r"Budget Remaining:", r"Last Progress / Artifacts:", r"Frozen Dirty")),
+    ("babbage/docs/handover.md", r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## )", (r"`Run ID`", r"`Code Ref`", r"`Job Handle`", r"`Resource Lock`", r"`Budget Remaining`", r"`Last Progress / Artifacts`", r"Frozen Dirty")),
     ("babbage/docs/handover.md", INCOMING_SEC_RE, (r"`FROZEN_DIRTY` `Runner Train`s[^.]*`Resource Lock` ownership before dispatching any new Train", r"(?i)keep `FROZEN_DIRTY` locks held and visible")),
     ("babbage/docs/pr-closeout.md", r"(?ms)^## Closeout Checks\n.*?(?=^## |\Z)", (r"verify the diff stays within it", r"\*\*Runner Train\.\*\*", r"`Executed SHA`", r"`Artifact Storage`", r"Resource Release: FAILED \(FROZEN_DIRTY\)")),
     ("babbage/docs/pr-closeout.md", r"(?ms)^## Environment Cleanup\n.*?(?=^## |\Z)", (r"`Runner Train`[^.]*isolated read-only run checkout", r"never delete the primary project root or external `Artifact Storage`")),
@@ -3270,7 +3672,7 @@ for label, rel, old, new in (
     ("runner role char cap", "babbage/docs/roles/runner.md", "# Runner Train", "# Runner Train\n" + ("x" * RUNNER_ROLE_CHAR_CAP)),
     ("runner role FROZEN_DIRTY", "babbage/docs/roles/runner.md", "Resource Release: FAILED (FROZEN_DIRTY)", "Resource Release: FAILED"),
     ("routing Runner fallback", "babbage/docs/routing.md", "inherit the effective `Code: Backend`", "require explicit config"),
-    ("handover Runner Drain Set exclusion", "babbage/docs/handover.md", "PR-less\n  `Runner Train`s or ", ""),
+    ("handover Runner Drain Set exclusion", "babbage/docs/handover.md", "PR-less `Runner Train`s or ", ""),
     ("handover Runner lock-first restore", "babbage/docs/handover.md", "before dispatching any new Train", "after dispatching"),
     ("closeout Runner cleanup boundary", "babbage/docs/pr-closeout.md", "never delete\nthe primary project root or external `Artifact Storage`", "delete all paths"),
 ):
@@ -3519,7 +3921,7 @@ CO_DISPATCH_CHECKS = (
     ("babbage/docs/pr-closeout.md", r"(?ms)^## Closeout Checks\n.*?(?=^## |\Z)", (r"`Ticket:` or `Tickets:`", r"Link each member Ticket individually with `link_issue`", r'exact set match `\["<base>",\["Closes #<n1>",\.\.\.\],\|N\|,N\]`'), ()),
     ("babbage/docs/pr-closeout.md", r"(?ms)^## Release\n.*?(?=^## |\Z)", (r"each Ticket with `read_issue`", r"`state\.category`[^.]*`closed` on default or `open` on an Integration Branch", r"\(pr-closeout-exceptions\.md#de-bundle\)"), ()),
     ("babbage/docs/pr-closeout-exceptions.md", r"(?ms)^## De-bundle\n.*?(?=^## |\Z)", (r"if a joint PR already exists, disable auto-merge", r"completely strip every code, test and doc change belonging to `#B`", r"Restart Review at R1", r"if no PR exists yet"), ()),
-    ("babbage/docs/handover.md", r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)", (r"Co-dispatch Overlap:", r"Member Ticket State:", r"unfinished Supersede or De-bundle steps"), ()),
+    ("babbage/docs/handover.md", r"(?ms)^## 2\. Outgoing Tower\n.*?(?=^## |\Z)", (r"`Co-dispatch Overlap`", r"`Member Ticket State`", r"unfinished Supersede or De-bundle steps"), ()),
     ("babbage/docs/handover.md", INCOMING_SEC_RE, (r"transferred Co-dispatch Train", r"`Co-dispatch Overlap`", r"`Member Ticket State`"), ()),
 )
 
@@ -3546,7 +3948,7 @@ for label, rel, old, new in (
     ("missing 400 cap", "babbage/docs/dispatch-reference.md", "`≤ 400`", "`≤ 500`"),
     ("missing discretionary release", "babbage/docs/pr-budget.md", "discretionary release", "manual review"),
     ("missing de-bundle code strip", "babbage/docs/pr-closeout-exceptions.md", "completely strip every code, test and doc", "delete Closes #B instead of stripping"),
-    ("missing handover overlap", "babbage/docs/handover.md", "Co-dispatch Overlap:", "Overlap:"),
+    ("missing handover overlap", "babbage/docs/handover.md", "`Co-dispatch Overlap`", "`Overlap`"),
 ):
     mutated = {**co_docs, rel: co_docs[rel].replace(old, new)}
     if mutated[rel] == co_docs[rel] or not check_co_dispatch_contract(mutated):
@@ -3813,7 +4215,7 @@ STRUCTURED_OUTPUT_CHECKS = (
         (
             r"\(common-discipline\.md#optional-structured-output\)",
             r"(?i)`outputSchema`.*?`PR`[^.]*`Head SHA`[^.]*`PR Budget`[^.]*review scores/verdicts[^.]*`Visible Change`[^.]*`t3_submit_output`",
-            r"(?i)complete `Evidence`, `Review Tally`, `Rejection List` and verbatim reviewer wording",
+            r"(?i)complete `Evidence`, `Review Tally \(R1\)`, `Rejection List` and verbatim reviewer wording",
         ),
     ),
     (
@@ -3882,17 +4284,153 @@ for label, rel, pat, repl in (
     if mutated[rel] == root_doc_files[rel] or not check_structured_output_contract(mutated):
         errors.append(f"structured-output contract self-check missed: {label}")
 
+# Private Train closeout report, <=25-line Tower summary pointer, <=12-line delta update, and Review Tally (R1).
+CLOSEOUT_POINTER_CHECKS = (
+    (
+        "babbage/docs/roles/coder-closeout.md",
+        r"(?ms)^## Closeout Report\n.*?(?=^## |\Z)",
+        (
+            r"`\[Closeout Report\] <full Head SHA> #<seq>`",
+            r"(?i)Never leak private report content[^.]*into the PR body or public comments",
+            r"≤ 25`-line",
+            r"Report Locator: <Train threadId> marker \[Closeout Report\] <full Head SHA> #<seq>",
+            r"(?i)exempt from the 25-line cap",
+            r"VERDICT=PASS SCORE_CAP=10/10 code_budget=<n> non_lock=<n>",
+            r"(?i)exit code is `0`, `VERDICT=PASS`, no `WARN=` field appears, no exemption flag[^.]*`non_lock <= 1000`",
+            r"(?i)`code_budget`.*?`code_add`.*?`code_del >= 4 \* code_add`.*?`code_add \+ code_del`",
+            r"(?i)any `WARN=` such as `WARN=WARN_TEST_QUOTA`[^.]*full script output line",
+            r"(?i)Omit empty default items \(`Visible Change: none`, empty `Screenshots`, empty `Rejection List`",
+            r"Review Tally \(R1\): - <reviewer model>:",
+            r"(?i)R2 or `R2-closeout`[^.]*`R2 New Findings:`[^.]*never mix them into `Review Tally \(R1\):`",
+        ),
+    ),
+    (
+        "babbage/docs/roles/coder-closeout.md",
+        r"(?ms)^## Delta Update\n.*?(?=^## |\Z)",
+        (
+            r"≤ 12`-line delta update",
+            r"git range-diff <old-base>\.\.<old-head> <new-base>\.\.<new-head>",
+            r"Reviewed Anchor SHA ancestry and cumulative diff checks",
+            r"\[Delta Update\] <full Head SHA> #<seq>",
+            r"carried forward from <anchor>: <count> views",
+            r"Baseline Locator: <Train threadId> marker \[Closeout Report\] <baseline full Head SHA> #<base-seq>",
+            r"via \[Delta Update\]",
+            r"(?i)Never recopy historical review rounds, unchanged viewports or raw PR budget strings",
+        ),
+    ),
+    (
+        "babbage/docs/roles/coder-closeout.md",
+        r"(?ms)^## Readback Lookup\n.*",
+        (
+            r'`t3_thread_read` \(`view: "messages"`, `limit: 5`\)[^.]*`beforePosition`',
+            r"`itemId`/`textOffset`",
+            r"latest `\[Closeout Report\] <full Head SHA> #<seq>`[^.]*`PR` URL and full `Head SHA` match the target head \(live PR head for Tower release, or the shard's recorded head SHA for retrospectives\)",
+            r"current `\[Delta Update\] <full Head SHA> #<seq>` by `PR` URL and target `Head SHA`[^.]*`via \[Delta Update\]`[^.]*`Baseline Locator`[^.]*own marker, `PR` URL and recorded SHA",
+            r"queues `\[Report Request\]` and holds release; retrospectives apply the unmarked-report fallback.*?before marking that sample unavailable",
+        ),
+    ),
+    (
+        "babbage/docs/roles/coder-lightweight-check.md",
+        r"(?ms)^# Same-PR Lightweight Check\n.*",
+        (
+            r"\[Delta Update\]\(coder-closeout\.md#delta-update\)",
+            r"`Lightweight Check \(anchor <SHA>\): <command> → pass`",
+        ),
+    ),
+    (
+        "babbage/docs/pr-closeout.md",
+        r"(?ms)^- \*\*Code Train report readback\.\*\*.*?(?=\n- |\n## |\Z)",
+        (
+            r"(?i)Routine green releases may use the compact summary or delta update.*?independent budget, outbound and CI checks",
+            r"Code Train `Pull Reports`",
+            r"visible/visual",
+            r"non-`PASS`",
+            r"`WARN=`",
+            r"`< 8/10`",
+            r"rejections?/overrules?",
+            r"`partial`",
+            r"\[Readback Lookup\]\(roles/coder-closeout\.md#readback-lookup\)",
+            r"queue `\[Report Request\]` and hold release",
+        ),
+    ),
+    (
+        "babbage/docs/roles/common-discipline.md",
+        r"(?ms)^## Top-Level Trains\n.*?(?=^## |\Z)",
+        (
+            r"(?i)write the role's full report in this thread[^.]*routine Code Train closeouts and delta updates follow \[Coder Closeout\]\(coder-closeout\.md#closeout-report\)",
+            r"(?i)resend the last unacknowledged Tower notice verbatim",
+        ),
+    ),
+    (
+        "babbage/docs/handover.md",
+        INCOMING_SEC_RE,
+        (
+            r"Resend your last unacknowledged Tower notice \(compact summary, delta update, or full stop/role report\) verbatim\.",
+            r"Pull reports for `Pull Reports` Trains with `t3_thread_read` on their Train threads, matching each Train's role format \(applying \[Closeout Checks\]\(pr-closeout\.md#closeout-checks\) for Code Train locator lookup\)",
+        ),
+    ),
+    (
+        "babbage/docs/retro-reference.md",
+        r"(?ms)^### Sample Shards\b.*?(?=^### |\Z)",
+        (
+            r"in its \*\*Train thread\*\* via \[Readback Lookup\]\(roles/coder-closeout\.md#readback-lookup\) against the shard's recorded head SHA",
+            r"(?i)legacy unmarked full reports in the Train thread \(`PR:` \+ `Head SHA:` \+ `Review Tally:`\) on an exact PR and Head SHA match",
+            r"(?i)mark that sample as unavailable",
+            r"(?i)legacy `Review Tally` and `Review Tally \(R1\)` without double-counting the same report, keeping R2 new findings separate",
+        ),
+    ),
+)
+
+def check_closeout_pointer_contract(docs: dict[str, str]) -> list[str]:
+    errs: list[str] = []
+    for rel, sec_re, req_pats in CLOSEOUT_POINTER_CHECKS:
+        sec_m = re.search(sec_re, docs.get(rel, ""))
+        if not sec_m:
+            errs.append(f"{rel}: missing expected closeout-pointer section")
+            continue
+        flat = " ".join(sec_m[0].split())
+        errs += [f"{rel}: closeout-pointer contract missing /{pat}/" for pat in req_pats if not re.search(pat, flat)]
+    return errs
+
+errors.extend(check_closeout_pointer_contract(root_doc_files))
+for label, rel, pat, repl in (
+    ("readback requires live head for retro", "babbage/docs/roles/coder-closeout.md", r"target head \(live PR\s+head for Tower release, or the shard's recorded head SHA for retrospectives\)", "live PR head"),
+    ("routine PASS drops non_lock<=1000 guard", "babbage/docs/roles/coder-closeout.md", r"and `non_lock <= 1000`", ""),
+    ("routine PASS drops deletion-heavy code_budget rule", "babbage/docs/roles/coder-closeout.md", r"`code_del >= 4 \* code_add`", "`code_del > 0`"),
+    ("WARN PASS allowed to abbreviate", "babbage/docs/roles/coder-closeout.md", r"no\s+`WARN=` field appears,\s*", ""),
+    ("Tower drops WARN readback trigger", "babbage/docs/pr-closeout.md", r"or\s+`WARN=` budgets", "budgets"),
+    ("Tower drops Code Train Pull Reports scope", "babbage/docs/pr-closeout.md", r"Code Train `Pull Reports`", "`Pull Reports`"),
+    ("Tower drops Report Request hold", "babbage/docs/pr-closeout.md", r"queue\s+`\[Report Request\]`\s+and\s+hold\s+release", "proceed with summary"),
+    ("readback drops beforePosition paging", "babbage/docs/roles/coder-closeout.md", r",\s*paging older with `beforePosition`", ""),
+    ("delta chain drops own-SHA verification", "babbage/docs/roles/coder-closeout.md", r"against its own marker, `PR` URL and\s+recorded SHA", "against the live SHA"),
+    ("delta drops baseline locator", "babbage/docs/roles/coder-closeout.md", r"Baseline Locator: <Train threadId> marker \[Closeout Report\] <baseline full Head SHA> #<base-seq>", "Baseline: prior PR"),
+    ("delta drops four-endpoint range-diff", "babbage/docs/roles/coder-closeout.md", r"git range-diff <old-base>\.\.<old-head> <new-base>\.\.<new-head>", "git diff"),
+    ("Review Tally drops R1 qualifier", "babbage/docs/roles/coder-closeout.md", r"Review Tally \(R1\):\n- <reviewer model>:", "Review Tally:\n- <reviewer model>:"),
+    ("Review Tally mixes R2 findings", "babbage/docs/roles/coder-closeout.md", r"never mix them into `Review Tally \(R1\):`", "merge them into `Review Tally (R1):`"),
+    ("retro drops legacy unmarked report compat", "babbage/docs/retro-reference.md", r"legacy unmarked full reports in the\s+Train thread", "marked reports in the Train thread"),
+    ("retro drops dual-format dedup", "babbage/docs/retro-reference.md", r"without double-counting the same report", "counting each mention"),
+    ("handover forces non-Code Pull Reports into locator", "babbage/docs/handover.md", r"for Code Train locator lookup", "for all Trains"),
+    ("handover resends full report", "babbage/docs/handover.md", r"Tower notice \(compact summary, delta update, or full stop/role report\)", "stop or completion report"),
+):
+    mutated = {**root_doc_files, rel: re.sub(pat, repl, root_doc_files[rel], count=1)}
+    if mutated[rel] == root_doc_files[rel] or not check_closeout_pointer_contract(mutated):
+        errors.append(f"closeout-pointer contract self-check missed: {label}")
+
 # Core entry docs obey a non-increasing char-count ratchet: min(static ceiling, git-base len(text)).
 ENTRY_CHAR_CAPS: dict[str, int] = {
     "babbage/SKILL.md": 11498,
     "babbage-setup/SKILL.md": 4243,
     "babbage-tickets/SKILL.md": 4426,
     "babbage-cleanup/SKILL.md": 5899,
-    "babbage-retro/SKILL.md": 4888,
-    "babbage/docs/roles/coder.md": 8792,
+    "babbage-retro/SKILL.md": 4382,
+    "babbage/docs/roles/coder.md": 6120,
+    "babbage/docs/roles/common-discipline.md": 3771,
+    "babbage/docs/handover.md": 12535,
     "babbage/docs/pr-ops.md": 9328,
     "babbage/docs/pr-closeout.md": 9846,
 }
+if "babbage/docs/roles/coder-closeout.md" in ENTRY_CHAR_CAPS:
+    errors.append("babbage/docs/roles/coder-closeout.md is an on-demand doc and must not have a static ENTRY_CHAR_CAPS ceiling")
 
 def _git_rev_commit(repo: pathlib.Path, env: dict[str, str], rev: str) -> str | None:
     proc = subprocess.run(

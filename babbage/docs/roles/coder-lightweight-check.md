@@ -15,7 +15,6 @@ Keep the same anchor for successive tweaks and carry forward the review rounds a
    PR body under [Outbound Check](../outbound.md). Push the new commit and update the existing PR body's `head SHA` and
    affected Evidence via `pull_request_update` per [PR Operations](../pr-ops.md), recording the anchor you carried
    forward.
-4. Follow the [Coder Closeout Report](coder-closeout.md#closeout-report) and Common Role Discipline. In the Gate
-   field, write `Lightweight Check (anchor <SHA>): <command> → pass`. Mark the Review Scores, Review Tally and
-   Rejection List as carried forward from the anchor. For a Visual Track or visible change, report screenshots for
-   all viewports and samples, marking each as recaptured or carried forward from the anchor.
+4. Report via [Delta Update](coder-closeout.md#delta-update) and
+   [Common Role Discipline](common-discipline.md#top-level-trains). In `Gate`, write
+   `Lightweight Check (anchor <SHA>): <command> → pass`.

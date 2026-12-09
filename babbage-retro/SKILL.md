@@ -7,8 +7,8 @@ disable-model-invocation: true
 # Babbage Retro
 
 Dispatch from the current session; a standalone Retrospective starts with scope and skips Tower pinning.
-Stay read-only until explicit approval in step 4. Use English for internal prompts/reports, the user's language for
-presentation/approval, and the target repo's language for published Tickets.
+Stay read-only until explicit publish approval in step 4. Use English for internal prompts/reports, the user's
+language for presentation/approval, and the target repo's language for published Tickets.
 `<skill-dir>` is the sibling directory `../babbage` (roles, scripts, vendor docs); expand it to an absolute path
 before running commands or passing paths.
 
@@ -49,16 +49,16 @@ read-only investigation if a shard needs wider scope, keeping full session/log/d
   problems.
 - Cite Evidence for every attribution and mark conclusions uncertain when samples are insufficient.
 
-## 4. Present Three Sections for Approval
+## 4. Two-Stage Decision Gate
 
-Before presenting, read
-[Report Format](../babbage/docs/retro-reference.md#2-three-section-report-format-and-table-specifications).
-Draft code, gate and domain rule changes under sections 2–3 of [Babbage Tickets](../babbage-tickets/SKILL.md).
+See [Decision Gate](../babbage/docs/retro-reference.md#2-two-stage-decision-gate).
 
-**Stop for explicit approval.** Keep drafts in the current conversation and leave files, Git refs, routing
-tables and the Issue tracker unchanged until the user approves specific actions. Sanitize and pass
-[Outbound Check](../babbage/docs/outbound.md) for each new Ticket title and body and any clarification or
-Supersede comment before publishing.
+- **Stage 1 (Direction):** Present evidenced root causes, patch vs. structural/subtractive options via `retro`
+  card; **never emit full Ticket drafts; stop for direction approval** (allows Stage 2 drafting only, no external
+  writes).
+- **Stage 2 (Publish):** After direction approval, draft per §2–3 of
+  [Babbage Tickets](../babbage-tickets/SKILL.md) in chat; **stop for explicit publish approval** before external
+  writes; pass [Outbound Check](../babbage/docs/outbound.md) on each title, body and comment.
 
 ## 5. Execute Approved Actions
 

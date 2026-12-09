@@ -24,8 +24,9 @@ that ancestor.
   and the base changes are preserved. After verifying the remote commit, push the rewritten branch with
   `git push --force-with-lease=<branch>:<expected-remote-sha>`.
 
-**Clean sync-only rebase.** When concurrent merges moved the base, record the old and new base/head pairs and gate
-result separately on the In-Flight Board if the rebase completed without conflicts, range-diff verifies the PR
+**Clean sync-only rebase.** When concurrent merges moved the base, record structured `Clean Rebase Records`
+(`old_base`, `old_head`, `new_base`, `new_head`, `gate_result`) separately on the In-Flight Board and handover snapshot
+([Tower Handover](handover.md#2-outgoing-tower)) if the rebase completed without conflicts, range-diff verifies the PR
 patch is unchanged, and the applicable Final Gate passes on the new head without fixes. This uses no PR repair
 batch. Keep spent review rounds and run the normal checks on the new head. Conflicts, changed patches or check
 failures introduced by the rebase put the attempt under the repair rules below. Apply those rules before any fixes.
@@ -67,11 +68,11 @@ first wave. If missing, get user confirmation before creating it from the remote
   handles only deterministic, in-scope, non-product `[Blocking]` findings that newly appear after Round 1's repairs;
   if any prior blocking ID remains unresolved or recurs, or any blocker arises after Round 2 is spent, stop automatic
   closeout and escalate to the user. Carry Seam Review state — cycles spent (`0–2`), prior blocking IDs, reviewed SHA
-  and repair child Tickets, tracked separately from per-Train `PR Repair Batches Used` — across
-  [Tower Handover](handover.md) in `Pending Work`. If the Integration Branch head moves after Seam Review passes
-  (for example from a later default-branch sync or direct commit), run an `Incremental` Seam Review on the new
-  commits before release. Do not rework non-blocking findings; report them separately in the closeout presentation
-  so the user can decide whether to open follow-up Issues.
+  and repair child Tickets, tracked separately from per-Train `PR Repair Batches Used` — in the handover snapshot's
+  `Pending Work` ([Tower Handover](handover.md#2-outgoing-tower)). If the Integration Branch head moves after Seam
+  Review passes (for example from a later default-branch sync or direct commit), run an `Incremental` Seam Review on
+  the new commits before release. Do not rework non-blocking findings; report them separately in the closeout
+  presentation so the user can decide whether to open follow-up Issues.
 - Once Seam Review passes, open the closeout PR to the default branch after [Outbound Check](outbound.md): use
   `pull_request_create` only from a thread checked out on the verified Integration Branch at the reviewed SHA;
   otherwise push the branch, open with an explicit head via `gh pr create --head <integration-branch> --base <default>`
@@ -127,8 +128,8 @@ Integration Branch closeout PR (subject to all non-visual release gates in [Rele
   Integration Branch `HEAD` containing already-merged Partial Visual Tickets. Baseline shot reuse and isolated
   capture (`isolation: "worktree"` when capturing missing baseline views at a SHA differing from `HEAD`) follow
   [Viewer Role](roles/viewer.md). Record each human-signed-off convergence Ticket/PR, covered page/specs and
-  signed-off commit SHA durably in the Project Ledger (if present) and transfer it in handover `Pending Work` so it
-  survives Train archival and Tower Handover.
+  signed-off commit SHA durably in the Project Ledger (if present) and in the handover snapshot's `Pending Work`
+  ([Tower Handover](handover.md#2-outgoing-tower)) so it survives Train archival and Tower Handover.
 - **Integration Branch closeout and no redundant re-capture.** The final Integration Branch closeout PR still
   requires explicit human release pinned to its final `head SHA`. At closeout, build the checklist of required
   `(page, capture spec)` pairs for full-page visual verification from all `Merged Batch Tickets` / merged PRs on
@@ -186,8 +187,9 @@ rechecks without progress on the In-Flight Board.
   `delete_scheduled_task` before arming the replacement.
 - Stop automatic release and report Evidence if optional CI is still pending after `4` consecutive timed rechecks
   without progress, at `30m` from the first optional wait on that head, or if scheduling is unavailable. Limit
-  timers to the time remaining before that deadline. Keep the same-head deadline, progress and count across pauses
-  and [Tower Handover](handover.md#2-outgoing-tower). Recreate a timer with a fresh token after reclassification.
+  timers to the time remaining before that deadline. Keep the same-head deadline, progress and count across pauses and
+  in the handover snapshot's `Pending Work` ([Tower Handover](handover.md#2-outgoing-tower)). Recreate a timer with a
+  fresh token after reclassification.
   Clean up under [Remote CI decisions](pr-ops.md#remote-ci-decisions).
 
 ### Rate Limits and Disconnects

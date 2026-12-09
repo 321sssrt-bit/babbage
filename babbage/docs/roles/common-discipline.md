@@ -2,9 +2,8 @@
 
 ## All Trains and Subagents
 
-- Use English throughout the internal chain, including subagent prompts and results, review reports and scores,
-  the Review Tally, the Rejection List, and closeout reports to Tower.
-  Keep user-facing replies in the user's language and GitHub Issues and PR bodies in the target repository's language.
+- Use English across internal prompts, results, reviews, Review Tally, Rejection List and closeout notices.
+  Use the user's language for user-facing replies and the target repository's language for Issues and PR bodies.
 - `<skill-dir>` in role files is the absolute path on the `Skill dir:` line of your prompt or Dispatch Brief.
   Substitute it before running a command or handing a path on, and copy that line verbatim into any subagent
   prompt you send. Links resolve relative to the file containing them.
@@ -21,13 +20,13 @@
 
 ## Top-Level Trains
 
-- At a stop or completion, write the report in this thread and send the same report to the current Tower
-  with `t3_thread_send` (`mode: "queue"`).
-- On `[Tower Handover]`, send future reports to the Tower in the newest `Generation` notice.
-  Accept older unnumbered notices until a numbered notice is applied. On adopting a new destination, resend the last
-  unacknowledged stop or completion report verbatim to that thread as directed.
-- After reporting (and any `t3_submit_output` below), make `t3_thread_organize` (`action: "settle"`) the last tool
-  call in the turn, then end the turn.
+- At a stop or completion, write the role's full report in this thread, then notify the current Tower via
+  `t3_thread_send` (`mode: "queue"`): send the same report, except routine Code Train closeouts and delta updates
+  follow [Coder Closeout](coder-closeout.md#closeout-report).
+- On `[Tower Handover]`, route future notices to the newest `Generation` Tower (accept older unnumbered notices until
+  a numbered one applies) and resend the last unacknowledged Tower notice verbatim as directed.
+- After reporting (and any `t3_submit_output` below), call `t3_thread_organize` (`action: "settle"`) last, then end
+  the turn.
 
 ### Optional Structured Output
 
