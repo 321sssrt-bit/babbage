@@ -2,8 +2,9 @@
 
 Enter this branch when the Dispatch Brief supplies `Investigation Scope`. Start before
 editing in [Workflow step 1, Implement, Verify and Commit](coder.md#1-implement-verify-and-commit).
-Use the investigation scope as the initial allowed file list and read within it without reporting first.
-Add each Tower-approved path to the list and notify reviewers. Verify the Ticket's clues by reproducing
+Use the investigation scope as the initial allowed edit list and read within it without reporting first.
+Add only Tower-approved **edit** expansions to the allowed edit list and notify reviewers (Tower-approved extra
+read-only investigation paths never grant edit rights). Verify the Ticket's clues by reproducing
 the defect. Follow the target repository's Track declaration if it sets a different step order.
 
 1. Run the reported scenario at `base SHA` in a clean worktree.
@@ -17,9 +18,10 @@ the defect. Follow the target repository's Track declaration if it sets a differ
    same baseline and in the same scenario. Capture the baseline screenshots using the [Viewer Role](viewer.md).
 3. Prefer reusing an existing contract test or a temporary local assertion for a minimal failing reproduction.
    If the test infrastructure cannot cover the case, record the input and the pre-fix observation.
-4. If the root cause lies outside the allowed files, request a scope expansion under
-   [Coder Boundaries](coder.md#boundaries), item 1. When fixes differ in user-visible behavior and the repository
-   spec leaves the choice open, stop, report the differences and your recommendation, and resume after approval.
+4. If the root cause lies outside the allowed edit list (including inside an extra read-only investigation file),
+   request an edit scope expansion under [Coder Boundaries](coder.md#boundaries), item 1. When fixes differ in
+   user-visible behavior and the repository spec leaves the choice open, stop, report the differences and your
+   recommendation, and resume after approval.
    Implement the fix in Workflow step 1. Use the same input to verify it passes or compare observations before
    and after the fix. Keep only assertions that reuse an existing suite and protect an enduring public contract.
    Remove one-off reproduction fixtures before committing.

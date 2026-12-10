@@ -22,9 +22,8 @@ your worktree (follow Track order/authorized visual workflow).
 3. **Review/gate budget.** Max 2 regular review rounds (Supersede/De-bundle restarts at R1). Freeze/report open
    in-scope R2 blockers, a gate failing after 2 fixes, or post-gate behavior changes exhausting review
    ([Escalations](coder-exceptions.md#review-and-gate-escalations)).
-4. **Conflicting/bundled Tickets.** Freeze/report without cutting criteria or starting R2 on acceptance conflicts,
-   wrong/bundled Tickets, or disputed R1 split-Ticket blocks
-   ([Conflicts](coder-exceptions.md#conflicting-or-bundled-tickets)).
+4. **Conflicting/flawed Tickets.** Freeze/report without workarounds or R2 on invalidated premises, `[Ticket Flaw]`,
+   wrong/bundled Tickets or R1 splits ([Conflicts](coder-exceptions.md#conflicting-or-bundled-tickets)).
 5. **Test Evidence.** When Brief-authorized, run services/browser/simulator/E2E on this Ticket's temp non-production
    resources (covering repo ask-before-testing rules); obey stated commands, safety limits and approvals, leaving
    production/existing data untouched.
@@ -67,8 +66,8 @@ Work until subagent/Tower must respond. Revert temp/out-of-scope edits by path. 
   [Escalations](coder-exceptions.md#review-and-gate-escalations)). Pass Iteration Check, check
   `git diff --shortstat <base SHA>`, and commit.
 - Proceed to step 3 only when zero open in-scope `[Blocking]` findings remain after R1 (excluding any Tower
-  Split-Ticket Overrule); else send R2 to blocking routes only (IDs + incremental diff, incl. doc/format fixes),
-  confirm closure per route, apply Boundary 3 if open. Keep outputs for Step 4 Closeout.
+  Split-Ticket Overrule); freeze on `[Ticket Flaw]` (Boundary 4, no R2); else send R2 to blocking routes only (IDs +
+  incremental diff, incl. doc/format), confirm closure, apply Boundary 3 if open; keep outputs for Step 4.
 
 ### 3. PR Budget and Final Gate
 

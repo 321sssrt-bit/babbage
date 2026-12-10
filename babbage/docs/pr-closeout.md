@@ -10,19 +10,19 @@ Tower handles Train closeout, release and worktree cleanup here. Follow
   `head:path:line` (`<sha>:path:line` for deletions; head check evidence for CI exceptions) — never rule from
   summaries or unverified citations. For diffs > ~300 lines, Tower may delegate read-only extraction per
   [Large-Diff Evidence](pr-closeout-exceptions.md#large-diff-evidence), retaining final authority and all limits below.
-- Tower may approve extra read-only investigation or collision-free supporting files with unchanged criteria/visuals
-  (updating Sweeper exclusions). Backend/build expansion needs the full PR gate and isolated resources. For an in-Ticket
-  root cause outside initial scope, recheck collisions and proceed only if no product decision is needed.
-- Resolve UI, reuse and review disputes against repo spec, design and root docs. Use `Lightweight Check` for
-  qualifying tweaks and [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule) for split errors.
-  For approved visual upgrades, use a [Brief Amendment](roles/coder-exceptions.md#single-slot-brief-amendment).
+- Approve extra read-only reads directly (never updating Board `Allowed Files`); approve collision-free edit
+  expansions per [Scope Audit](pr-closeout-exceptions.md#scope-audit) (unchanged criteria/visuals; update
+  Board/Sweeper). Backend/build expansion needs full gate and isolated resources; recheck collisions on out-of-scope
+  root causes if no product ruling is needed.
+- Resolve UI/reuse/review disputes against repo docs. Use `Lightweight Check` for qualifying tweaks,
+  [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule) only with code counter-evidence, and
+  [Brief Amendment](roles/coder-exceptions.md#single-slot-brief-amendment) for visual upgrades.
 - Follow [R2 Closeout Fix](pr-closeout-exceptions.md#r2-closeout-fix) on R2 freezes,
-  [Investigation Closeout](pr-closeout-exceptions.md#investigation-closeout) on fixless debug-first reports,
-  [Supersede](pr-closeout-exceptions.md#supersede) on bundled/wrong Tickets before merge, and
-  [De-bundle](pr-closeout-exceptions.md#de-bundle) on Co-dispatch conflicts, R2 freezes, `> 1000`-line blocks or visual
-  single-Ticket withdrawals.
-- Escalate design/product disputes, multi-Ticket scope, conflicting criteria, two failed gate repairs, low scores,
-  budget blocks and unresolved post-review issues to the user.
+  [Investigation Closeout](pr-closeout-exceptions.md#investigation-closeout) on debug-first reports, user-approved
+  [Supersede](pr-closeout-exceptions.md#supersede) on bundled/wrong/`[Ticket Flaw]` Tickets, and
+  [De-bundle](pr-closeout-exceptions.md#de-bundle) on Co-dispatch failures or visual withdrawals.
+- Escalate product disputes, `[Ticket Flaw]`, multi-Ticket scope, conflicting criteria, two failed gate repairs, low
+  scores, budget blocks and unresolved post-review issues to the user.
 
 ## Closeout Checks
 
@@ -31,10 +31,10 @@ Tower handles Train closeout, release and worktree cleanup here. Follow
   `WARN=` budgets, any route `< 8/10`, rejections/overrules, or `partial` criteria, read the Train thread via
   [Readback Lookup](roles/coder-closeout.md#readback-lookup); queue `[Report Request]` and hold release if no exact
   match exists.
-- **Code Train compliance.** Verify scope, gates, head SHA, Evidence and sanitization. Run the fresh
-  [outbound history scan](outbound.md#source-and-history-outbound-scan) for `<base> <head>` (exit 0). On a
-  Lightweight Check with non-green remote checks, run the final gate once. On visible changes, verify montages and
-  addition after-images.
+- **Code Train compliance.** Verify [Scope Audit](pr-closeout-exceptions.md#scope-audit), gates, head SHA, Evidence
+  and sanitization. Run [outbound history scan](outbound.md#source-and-history-outbound-scan) for `<base> <head>`
+  (exit 0). On Lightweight Checks with non-green remote CI, run the final gate once; on visible changes, verify
+  montages and after-images.
 - **Code Train PR budget.** Before reviews, rerun
   `"<skill-dir>/scripts/check-pr-budget.sh" --repo <repo> --mode enforce <base> <head>` (`--allow-tests` only if
   Brief-authorized), log the audit line on the In-Flight Board, and proceed on exit 0 `VERDICT=PASS`; else follow

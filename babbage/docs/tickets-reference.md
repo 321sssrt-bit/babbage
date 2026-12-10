@@ -5,12 +5,19 @@ Read section 1 before composing drafts in step 3 and section 2 before any GitHub
 
 ## 1. Draft Structure and Label Binding
 
-Show each proposed title with its Track prefix, estimated handwritten lines, deliverable, blockers, labels, and
-parent if applicable. Use this body structure with headings in the target repository's language:
+Before drafting, verify every assumption each Ticket depends on against the target repository's real source code at
+the dispatch base (reuse anchors already verified in this session at the same base; dispatch a read-only exploration
+for large repos). Show each proposed title with its Track prefix, estimated handwritten lines, deliverable, blockers,
+labels, and parent if applicable. In the chat draft review (not in the GitHub Issue body), also list each draft's
+**Grounded Assumptions** — the verified architectural premises and real code anchors (`path` / symbols) the slice
+depends on — so the user can catch architectural errors before publish. Use this body structure with headings in the
+target repository's language:
 
 - **What to build**. Open with a sentence naming the behavior or contract that changes, not an umbrella verb such
-  as "improve". Then give constraints and scope. Keep it independent of likely-to-change paths or implementation
-  snippets. Inline a minimal prototype excerpt when it defines a contract that a prose summary would lose.
+  as "improve". Then give constraints, scope, and the **stable module ownership and interface boundary** (who owns
+  the interface, who calls through it, and which module internals must not be coupled directly). Keep it independent
+  of likely-to-change file paths or implementation snippets. Inline a minimal prototype excerpt when it defines a
+  contract that a prose summary would lose.
 - **Acceptance criteria**. Use checkboxes with observable conditions. Specify the relevant existing gates and
   runtime Evidence. For visual work, name the page and viewports or the render entry, samples, and dimensions.
   Under [Web Capture Specs](roles/viewer.md#web-capture-specs), full-page web specs must use real-device parameters
@@ -62,9 +69,8 @@ For a user-approved Integration Branch batch with cross-module runtime contracts
 
 ## 2. GitHub Publishing and Readback
 
-Ordinary Ticket publishing, retrospective proposals and any Supersede outside the pure-engineering scope of
-[Supersede](pr-closeout-exceptions.md#supersede) require explicit user approval of drafts first. Direct Tower writes
-authorized under pure-engineering [Supersede](pr-closeout-exceptions.md#supersede) or `Continuous Advance`
+Ordinary Ticket publishing, retrospective proposals and every [Supersede](pr-closeout-exceptions.md#supersede)
+require explicit user approval of drafts first. Direct Tower writes authorized under `Continuous Advance`
 [Seam Review](pr-ops-branches-recovery.md#integration-branches) follow the exact same [Outbound Check](outbound.md),
 dependency-order publishing, native relationship, readback and partial-failure recovery steps below.
 

@@ -44,9 +44,10 @@ Run this check once per Tower generation before its first dispatch (including a 
 
 - **Temporary model selection.** Resolve multiple local channel matches under [Account Pools](routing.md#account-pools)
   before writing concrete routes into the Dispatch Brief.
-- **Directory-and-filename preflight only.** Before dispatching, inspect only directory layout and file names
-  (such as via `rg --files`) to determine `Allowed Files:` (or `Investigation Scope:`) and the gate impact area
-  (client vs full PR gate). Do not read business source code to pre-design implementation constraints for the Train.
+- **Directory-and-filename preflight only.** Before dispatching, combine the Ticket's declared module boundary with
+  directory layout and file names (such as via `rg --files`) to determine module/directory-level `Allowed Files:`
+  (or `Investigation Scope:`) as a concurrency collision lock and the gate impact area (client vs full PR gate).
+  Do not read business source code to pre-design implementation constraints for the Train.
 - **Information placement.** Route each kind of prerequisite to its single source instead of padding the Brief:
   - Missing product behavior or acceptance decisions: escalate to the user.
   - User rulings and single-Ticket prerequisites (such as a prior Ticket's leftover precondition): sanitize under
@@ -64,8 +65,12 @@ Brief text with `<skill-dir>/scripts/check-brief.py`:
 1. Assemble the complete English Dispatch Brief from [Dispatch Brief Template](ticket-template.md) in a file or pipe
    it via standard input; place any literal `<...>` code tokens in a fenced code block under an item.
 2. Run `"<skill-dir>/scripts/check-brief.py" <file>` (or pipe the exact text to
-   `"<skill-dir>/scripts/check-brief.py"`). Pass `--visual` before the file argument or when reading from stdin for
-   any Code Train whose applicable workflow is visual, including a Custom Track with `Visual Workflow: yes`.
+   `"<skill-dir>/scripts/check-brief.py"`). For a Code Train, `--repo <target-repo>` is required (plus `--base <ref>`
+   if needed; defaults to concrete `Worktree Base:`) so the script verifies every scope path against the dispatch base,
+   rejects `.` / wildcards / `..` / absolute paths and inline prose notes, and allows `new: <path>` only when the
+   top-level path does not yet exist at base (a Ticket-mandated new top-level module or root file). Pass `--visual`
+   before the file argument or when reading from stdin for any Code Train whose applicable workflow is visual,
+   including a Custom Track with `Visual Workflow: yes`.
 3. On nonzero exit, stop and do not dispatch; fix every reported violation and rerun until exit `0`.
 4. Send the exact passing text verbatim as the `t3_thread_launch` prompt. After any edit, rerun `check-brief.py`
    before dispatching.
@@ -141,10 +146,9 @@ or authorized replacement after reconciling the previous Train and its ownership
   [Integration Branches](pr-ops-branches-recovery.md#integration-branches).
 - **Bundled, wrong or oversized Tickets.**
   - For a Ticket bundling outcomes that section 2 of [Babbage Tickets](../../babbage-tickets/SKILL.md#2-size-and-slice)
-    would split (name each outcome), or a Ticket a Train reports as bundled or wrong, follow
-    [Supersede](pr-closeout-exceptions.md#supersede): execute a pure-engineering Supersede directly within authorized
-    batch scope, or skip and propose a Supersede to the user when acceptance intent, product scope, visuals,
-    architecture, public interfaces or sources of truth change.
+    would split (name each outcome), or a Ticket a Train or Reviewer reports as bundled, wrong or `[Ticket Flaw]`,
+    skip or freeze only the affected Train(s) and propose a [Supersede](pr-closeout-exceptions.md#supersede) for
+    explicit user approval before any GitHub write (independent Trains keep running).
   - Keep `≤ 350` handwritten lines as the drafting target. When a single indivisible engineering outcome is estimated
     at `351–1000` lines and cannot be split without loss, dispatch it directly without requesting a pre-dispatch user
     size ruling or posting a size-ruling comment; that dispatch decision never overrides

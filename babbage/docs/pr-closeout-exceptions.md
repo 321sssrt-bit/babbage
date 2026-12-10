@@ -6,18 +6,17 @@ debug-first reports and large-diff evidence. See [PR Budget](pr-budget.md) for P
 ## Supersede
 
 Never edit a published Ticket body; clarify via `comment_on_issue` (after [Outbound Check](outbound.md)).
-After its PR merges, open a follow-up instead. Within an
-authorized batch and GitHub write scope, Tower may directly execute a **pure-engineering Supersede** when a published
-Ticket needs replacement solely due to rough drafting or bundled engineering slices without changing acceptance intent,
-product scope, visuals, architecture, public interfaces or sources of truth. Ordinary Ticket creation, retrospective
-proposals, and any Supersede changing acceptance intent, product scope, visuals, architecture, public interfaces or
-sources of truth still require explicit user approval. Once authorized (or approved), freeze affected Trains, then
-disable auto-merge on and dequeue their PRs via GitHub CLI/API. Until the original closes, hold dispatch and release
-of related Tickets.
+After its PR merges, open a follow-up instead. **Every `Supersede` requires explicit user approval** — even when
+splitting a bundled Ticket preserves its acceptance text verbatim, splitting still introduces a newly mergeable
+intermediate state and rewires downstream blockers. Ordinary Ticket creation and retrospective proposals likewise
+require explicit user approval. Before approval, make no GitHub writes: freeze only the affected Train(s) (let
+independent Trains keep running), hold dispatch and release of related Tickets, report any active PR auto-merge or
+merge-queue state, and present one complete proposal covering the successor drafts, original acceptance-criterion
+mapping, and affected blockers, dependents and PRs. Only after explicit user approval:
 
-1. Publish successors following [Tickets Reference](tickets-reference.md) (after [Outbound Check](outbound.md)), each
-   with its outcome's blockers, dependents, parent and Integration Branch base, linked both ways with the original via
-   `comment_on_issue`.
+1. Disable auto-merge on and dequeue any affected PRs via GitHub CLI/API, then publish successors following
+   [Tickets Reference](tickets-reference.md) (after [Outbound Check](outbound.md)), each with its outcome's blockers,
+   dependents, parent and Integration Branch base, linked both ways with the original via `comment_on_issue`.
 2. Read back native relationships and links, then close the original last as not planned via `set_issue_state` (using
    the `states` entry from `read_issue` whose `closeReason` is `not-planned`). On partial failure, keep the original
    open, read back and resume; carry any unfinished Supersede steps across [Tower Handover](handover.md) in
@@ -37,9 +36,10 @@ user for pure-engineering recovery:
   `OVER_1000_NECESSITY_CHECK`) or hits `501–1000` (`WARN_500_SPLIT_CHECK`) without passing `standard-dual`
   discretionary release under [PR Budget](pr-budget.md); or (3) during visual review, the user approves releasing
   `#A` first while withdrawing `#B`.
-- **Silent execution.** Pure-engineering De-bundle (triggers 1–2 without changing acceptance intent, product scope,
-  visuals, architecture, public interfaces or sources of truth) runs silently without pausing for user approval. Only
-  escalate if the withdrawn Ticket `#B` itself requires a user ruling or non-engineering Supersede.
+- **Silent execution.** Pure-engineering De-bundle (triggers 1–2, restoring two already-approved Tickets back to
+  single-Ticket execution without altering either Ticket) runs silently without pausing for user approval. If the
+  withdrawn Ticket `#B` itself needs a [Supersede](#supersede) or user ruling, escalate `#B` for explicit user
+  approval while `#A` continues.
 - **Procedure.**
   1. Freeze the joint Train; if a joint PR already exists, disable auto-merge on it and dequeue it from any merge queue
      via GitHub CLI/API, and clear its CI watch and recheck timer (`unwatch_pull_request`, `delete_scheduled_task`).
@@ -61,17 +61,42 @@ user for pure-engineering recovery:
 
 ## Split-Ticket Overrule
 
-After mandatory Ticket and `git diff` inspection under [Adjudication](pr-closeout.md#adjudication), Tower may directly
-overrule a Reviewer's split-Ticket `[Blocking]` finding if it fails the
-[Reviewer criteria](roles/reviewer.md#review-scope-and-severity), the diff is a cohesive engineering closure or
-splitting carries real cost.
+After mandatory Ticket and `git diff` inspection under [Adjudication](pr-closeout.md#adjudication), Tower may overrule
+a Reviewer's split-Ticket `[Blocking]` finding **only with verifiable code counter-evidence** showing that the finding
+fails the [Reviewer criteria](roles/reviewer.md#review-scope-and-severity) — specifically, naming which Reviewer claim
+lacks evidence or is refuted by the source code (for example, concrete code coupling that prevents merging the two
+parts independently). When both the Reviewer's and Coder's factual claims hold and only an engineering tradeoff over
+whether to split remains, Tower must not overrule; escalate to the user.
 
-- Preserve the Reviewer's original report verbatim. Record the reviewed SHA, concrete `head:path:line` evidence, the
-  overruled finding ID and its deducted points in the adjudication record / In-Flight Board.
+- Preserve the Reviewer's original report verbatim. Record the reviewed SHA, concrete `head:path:line` evidence
+  refuting the Reviewer's claim, the overruled finding ID and its deducted points in the adjudication record /
+  In-Flight Board.
 - Recompute only the deduction(s) and blocker cap (`≤ 6` / `≤ 4`) caused by that overruled finding; all other findings,
   PR budget `SCORE_CAP` and the per-route `≥ 7/10` release threshold remain in force.
 - Notify the Train via `t3_thread_send` (`mode: "queue"`) with the ruling so it resumes and carries the preserved
   original report and recomputed score into closeout.
+
+## Scope Audit
+
+Only approved **edit** expansions update this Train's In-Flight Board `Allowed Files` — extra read-only investigation
+never enters `Allowed Files` (approve and notify directly). Before approving an edit expansion during adjudication,
+verify the new path serves the original criteria, collides with no active Train or open PR, and never overrides active
+`Exclusions` (resolve any occupancy and explicitly update exclusions first). Update this Train's In-Flight Board
+`Allowed Files` before notifying the Coder and Reviewer.
+
+At closeout (and whenever a PR head changes), Tower independently verifies the actual diff from `merge-base` to `head`
+using its own In-Flight Board's effective `Allowed Files` (including any Tower-approved edit expansions) and the active
+Brief's `Exclusions`, passing each literal path as its own `--allow` or `--exclude` argument:
+
+```sh
+"<skill-dir>/scripts/check-scope.py" --repo <repo> --allow <path> [--allow <path> ...] [--exclude <path> ...] <base> <head>
+```
+
+The script checks every modified, added, deleted, renamed (both old and new paths) and binary path by exact file or
+directory boundary (`src/ui` does not match `src/ui-kit`) and prints a single `SCOPE_AUDIT` verdict line. Release
+requires exit `0` (`SCOPE_AUDIT VERDICT=PASS`); any `EXCLUDED` or `OUT_OF_SCOPE` hit blocks release until resolved or
+properly adjudicated. Never write a separate expansion state file; the In-Flight Board's `Allowed Files` is the single
+source of effective authorization.
 
 ## R2 Closeout Fix
 

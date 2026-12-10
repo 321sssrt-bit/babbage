@@ -28,6 +28,9 @@ Consult current benchmarks when needed. Compare role-specific scores, unit cost 
 
 ## 3. Role Profiles and Effort
 
+Prefer a high-reasoning, strong instruction-following model for the standing `Tower` session (low-cost models can
+still run safely under the script hard gates, which stay minimal so they never handicap strong models).
+
 | Slot | Required strengths and Backstop | Benchmark | Effort baseline |
 |---|---|---|---|
 | `Code: Backend` | Long tool chains, server, algorithm and build contracts, concurrency. Diverse review and Gates. | Arena Coding, AA Coding/Agent | `xhigh` or `high` |

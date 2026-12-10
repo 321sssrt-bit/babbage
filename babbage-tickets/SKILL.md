@@ -18,8 +18,9 @@ Read referenced material and Issues via `read_issue`
 ([Issue Reads](../babbage/docs/dispatch-reference.md#ticket-selection-branches)). Never edit a published Ticket body;
 Tower supersedes a wrong one.
 Read optional [`AGENTS.md` and `CONTRIBUTING.md`](../babbage/docs/dispatch-reference.md#preflight-edge-cases) at
-the dispatch base for terminology, Track declarations, and Issue rules. Identify the GitHub repo first (ask if it uses
-another tracker). Ask only for missing facts or decisions affecting delivery.
+the dispatch base for terminology, Track declarations, and Issue rules, grounding assumptions in source code per
+[Draft Structure](../babbage/docs/tickets-reference.md#1-draft-structure-and-label-binding). Identify the GitHub repo
+first (ask on other trackers); ask only for missing delivery facts or decisions.
 
 ## 2. Size and slice
 
@@ -52,13 +53,11 @@ Follow [Draft Structure and Label Binding](../babbage/docs/tickets-reference.md#
 for body, prototype, parent and label rules.
 
 Present drafts in chat and get explicit user approval for the repo, drafts, labels, and relationships before any
-GitHub write (except authorized direct pure-engineering
-[Supersede](../babbage/docs/pr-closeout-exceptions.md#supersede) or `Continuous Advance` Seam Review repair Tickets).
-Sanitize and pass [Outbound Check](../babbage/docs/outbound.md) for every Ticket title, body, and comment before
-publishing.
+GitHub write (except `Continuous Advance` Seam Review repair Tickets). Pass
+[Outbound Check](../babbage/docs/outbound.md) for every Ticket title, body, and comment before publishing.
 
 ## 4. Publish and verify
 
-After approval (or direct Supersede) and Outbound Check, follow
+After approval and Outbound Check, follow
 [GitHub Publishing and Readback](../babbage/docs/tickets-reference.md#2-github-publishing-and-readback) and return
 verified Issue URLs and relationships.

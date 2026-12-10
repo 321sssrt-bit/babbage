@@ -65,11 +65,17 @@ Base and Authorization:
     `- Test-infra Ticket:` and `- Visual Baseline:`.
 - **`## Scope`.** Use these items only (each at most once):
   - `- Allowed Files:` vs `- Investigation Scope: <directory list>` — mutually exclusive; include exactly one. Use
-    `- Investigation Scope:` only when the root cause is unknown, listing related source and test directories
-    (include extra starting pointers under `- Required Reads:` only if not already named in the Ticket; otherwise
-    write `none`); follow [Investigate Before Fixing](roles/coder-debug-first.md).
+    module/directory-level paths (or specific files) in `- Allowed Files:` as a concurrency collision lock; new files
+    inside an existing module are covered by its directory, and only a Ticket-mandated new top-level module or root
+    file (whose top-level path does not yet exist at base) may use `new: <literal-path>`. Repository root `.`,
+    absolute paths, `..`, wildcards and inline prose notes are forbidden; wrap any literal path containing spaces in
+    backticks (and use backticks or indented `- ` lines for paths with commas). Use `- Investigation Scope:` only when
+    the root cause is unknown, listing existing related source and test directories (include extra starting pointers
+    under `- Required Reads:` only if not already named in the Ticket; otherwise write `none`); follow
+    [Investigate Before Fixing](roles/coder-debug-first.md).
   - `- Exclusions: <adjacent paths occupied by active Trains or unmerged PRs>` — optional; include only when adjacent
-    paths are occupied by active Trains or unmerged PRs, and omit otherwise.
+    paths are occupied by active Trains or unmerged PRs, and omit otherwise. Use bare literal paths only (no inline
+    prose notes or fenced-only blocks; wrap paths containing spaces in backticks).
   - `- Required Reads:` — required; list only specific pointers (exact file paths, sections/anchors or Ticket
     comments) needed to start that are not already covered by the Ticket, repository root docs or `Allowed Files:`.
     Where applicable, point to the recorded single-delivery authorization and its covered scope for Review.

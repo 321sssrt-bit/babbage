@@ -16,7 +16,7 @@ Apply these Dispatch Brief fields and Tower notices as follows.
 |---|---|
 | `Test-infra Ticket: tests allowed` | Apply `--allow-tests` below for test-infra and batch integration test Tickets. |
 | `PR-only brake` | Review remains read-only under the merge brake. |
-| `Investigation Scope` | Use this as the initial allowed file list. Include Tower-approved additions. |
+| `Investigation Scope` | Use this as the initial allowed edit list. Include only Tower-approved edit expansions (never read-only investigation paths). |
 | `[Lightweight Check]` | A same-PR check carries forward its reviewed anchor and consumes no new review round. |
 | `[Tower Closeout Approval]` | On an assigned `R2-closeout`, recheck the approved fix on the original blocking route. |
 | `Tickets:` + `Joint Delivery:` | Read both member Tickets and verify each plus their interaction. Apply the split-Ticket and budget rules below. |
@@ -41,9 +41,19 @@ Return `[Blocking]` with the concrete reason if the checkout is wrong, the SHAs 
   only with a concrete triggering path and observable consequence (such as conflicting dual sources of truth),
   and `[Suggestion]` for other structural bloat.
 - **R2 or `R2-closeout`.** Recheck only the open IDs and defects introduced since the prior round. Keep original IDs.
-- **`[Blocking]`.** Show the supported path, triggering input and observable consequence. Also flag edits outside
-  scope, unauthorized one-off acceptance tests, confirmed test quota breaches and hard PR budget violations.
-  Missing new tests, minor overhead, out-of-scope assumptions and unrequested compatibility alone do not block.
+- **`[Blocking]`.** Prove the issue really exists — speculative or hypothetical concerns never block. For source-code
+  claims, cite a fixed-commit `path:line`, concrete triggering input/path and observable consequence; for input, gate,
+  or deletion claims (such as wrong checkout, empty diff, or deleted code), cite the actual SHA, command, check output
+  or base-commit path instead of inventing a nonexistent head line. Also flag edits outside scope, unauthorized
+  one-off acceptance tests, confirmed test quota breaches and hard PR budget violations. Missing new tests, minor
+  overhead, out-of-scope assumptions and unrequested compatibility alone do not block.
+- **`[Ticket Flaw]`.** Use when the root defect lies in the Ticket's own premise or slicing rather than the Coder's
+  implementation. Meet the same evidentiary bar as Coder freezes: **name which Ticket premise is refuted by which
+  source `path:line`, and which acceptance criterion or declared interface following the Ticket would break**. Do not
+  use `[Ticket Flaw]` merely because existing behavior differs from the requested change or because you prefer
+  combining adjacent Tickets. Mark `[Ticket Flaw]` as `In scope: no` (never deduct a Ticket flaw from the Coder's
+  implementation score) and emit `Verdict: Blocked (Ticket Flaw)` so the Train freezes for user escalation instead of
+  running R2.
 - **Split-Ticket `[Blocking]`.** Name two delivery boundaries that can each be merged and accepted independently.
   Cite the coupling seams in the diff and show how each separate delivery preserves their contracts and behavior.
   Use `[Suggestion]` for a proposed split without that evidence. Honor explicit single-delivery authorization in
@@ -78,8 +88,8 @@ verified contract tests up to `SCORE_CAP`.
 ### Four-Dimension Quality Rubric (10 Points Total)
 
 Start each dimension at full weight (`3 + 3 + 2 + 2 = 10`). Deduct only for `In scope: yes` findings (`In scope: no`
-deducts `0`), tying every deduction to a concrete `finding ID` and `file:line` (zero in-scope findings yields
-`quality_score = 10` before caps):
+deducts `0`), tying every deduction to a concrete `finding ID` and `file:line` (or input/gate/deletion evidence; zero
+in-scope findings yields `quality_score = 10` before caps):
 
 1. **Correctness & Contract (`0–3`).** Acceptance criteria satisfaction, logic, concurrency/races, state and error
    invariants, scope compliance, and contract test integrity.
@@ -93,8 +103,8 @@ deducts `0`), tying every deduction to a concrete `finding ID` and `file:line` (
 - **Deductions.** Floor each dimension at `0`. Deduct `-1` for a localized `[Suggestion]` or `[Excessive Defense]`;
   `-2` for a substantive multi-site flaw, leaky/ugly interface, architectural workaround, or `[Blocking]` defect;
   and `-3` (on `0–3` dimensions) for a broken contract, missed criterion, or severe architectural violation. Every
-  deduction must cite an in-scope `finding ID` and `file:line`; deduct across multiple dimensions for one finding
-  only when it causes distinct observable harm in each.
+  deduction must cite an in-scope `finding ID` and `file:line` (or input/gate/deletion evidence); deduct across
+  multiple dimensions for one finding only when it causes distinct observable harm in each.
 - **Blockers and final score.** Let `quality_score = max(1, sum)`. Any open in-scope `[Blocking]` finding caps
   `quality_score` at `≤ 6`. Apply split-Ticket caps only to findings that qualify under
   [Review Scope and Severity](#review-scope-and-severity). A qualifying split-Ticket blocker on a `> 1000`-line PR
@@ -112,20 +122,20 @@ deducts `0`), tying every deduction to a concrete `finding ID` and `file:line` (
 In R1 assign sequential IDs with the route prefix, such as `A1` and `A2`. The Coder uses these IDs for the
 Review Tally and Rejection List. State your self-reported model name and the reviewed SHA in every round.
 The Coder shortens that name only in outbound content, as [Model Names](../outbound.md) describes.
-In the `Score:` rationale, briefly list the four dimension scores, any `finding ID` (`file:line`) deductions,
-`quality_score`, and the applied `SCORE_CAP` ceiling.
+In the `Score:` rationale, briefly list the four dimension scores, any `finding ID` (`file:line` or
+input/gate/deletion evidence) deductions, `quality_score`, and the applied `SCORE_CAP` ceiling.
 
 ```text
 Model: <self-reported model name>
 Reviewed SHA: <head SHA>
 Round: <R1, R2 or R2-closeout>
-<prefix>1 [Blocking|Excessive Defense|Suggestion] <file>:<line> In scope: <yes|no>
+<prefix>1 [Blocking|Ticket Flaw|Excessive Defense|Suggestion] <file:line or input/gate/deletion evidence> In scope: <yes|no>
   <issue, trigger or Evidence in two or three sentences>
-Score: <1–10>/10 (Quality <1–10>/10: Correctness <0–3>/3, Architecture <0–3>/3, Interface <0–2>/2, Restraint <0–2>/2 [<ID file:line -n, ... or none>]; cap <1–10>/10 — <summary>)
-Verdict: <Pass or Blocked with finding IDs>
+Score: <1–10>/10 (Quality <1–10>/10: Correctness <0–3>/3, Architecture <0–3>/3, Interface <0–2>/2, Restraint <0–2>/2 [<ID evidence -n, ... or none>]; cap <1–10>/10 — <summary>)
+Verdict: <Pass, Blocked with finding IDs, or Blocked (Ticket Flaw)>
 ```
 
 In R2 and `R2-closeout`, report `<ID>: Resolved` or `<ID>: Unresolved (<reason>)` for each assigned ID and continue
 numbering for new incremental findings. Apply the trial for this round's `head SHA`, restore points for `Resolved`
-findings, deduct only for `Unresolved` or new `In scope: yes` IDs (`file:line`), and emit the updated `Score` and
-`Verdict`.
+findings, deduct only for `Unresolved` or new `In scope: yes` IDs (`file:line` or input/gate/deletion evidence), and
+emit the updated `Score` and `Verdict`.

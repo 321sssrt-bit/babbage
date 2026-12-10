@@ -100,12 +100,11 @@ affects eligibility, routing or Briefs.
    [Dispatch Brief](docs/ticket-template.md) (`Investigation Scope` if root cause is unknown). Use a client Final Gate
    only if scope excludes backend/build work; else the full PR gate.
 3. **Validate and launch.** When the Brief template defines `## Subagent Models`, fill it per
-   [Routing Rules](docs/routing.md). Run `<skill-dir>/scripts/check-brief.py`
-   ([Brief Check](docs/dispatch-reference.md#pre-dispatch-brief-check)); stop on failure and send verbatim.
-   Follow [Train Launch](docs/dispatch-reference.md#train-launch) or, on model errors,
-   [Runtime Provider Failure](docs/routing.md#runtime-provider-failure).
-   Check handover before each launch. After filling slots with eligible Tickets, reconcile
-   [Train monitoring](docs/handover.md#5-bounded-train-monitoring), then report and end the turn.
+   [Routing Rules](docs/routing.md). Run `<skill-dir>/scripts/check-brief.py` (`--repo` for Code Trains;
+   [Brief Check](docs/dispatch-reference.md#pre-dispatch-brief-check)); stop on failure and send verbatim.
+   Follow [Train Launch](docs/dispatch-reference.md#train-launch) or
+   [Runtime Provider Failure](docs/routing.md#runtime-provider-failure). Check handover before each launch; after
+   filling slots, reconcile [Train monitoring](docs/handover.md#5-bounded-train-monitoring), report and end the turn.
 
 ## 4. Train Closeout and Release
 

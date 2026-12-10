@@ -9,8 +9,9 @@ Ticket, or controlled Co-dispatch / De-bundle.
 
 Triggered from [Coder Boundaries](coder.md#boundaries), item 1:
 
-- **Unlisted files.** Report the path and reason to Tower. After approval, add the path to the allowed list and
-  notify reviewers.
+- **Unlisted files.** Report the path and reason to Tower. After approval (never overriding active `Exclusions`), add
+  the path to the allowed list and notify reviewers. If the Ticket's premises hold and only a supporting path is
+  missing, use scope expansion rather than freezing as a Ticket flaw.
 - **Unauthorized visible change.** Stop and report even when the edit is inside the allowed list whenever a visible
   change is not already authorized by the Track or Dispatch Brief. On approval, switch to the visual workflow,
   using the approved capture inputs and the Viewer slots under
@@ -83,16 +84,24 @@ Triggered from [Coder Boundaries](coder.md#boundaries), item 3, [Review](coder.m
 
 Triggered from [Coder Boundaries](coder.md#boundaries), item 4:
 
+- **Invalidated premise / Ticket flaw (pre-edit or mid-work freeze).** Before editing — or immediately upon discovery
+  while working — if real source code invalidates a Ticket's premise or the slice is too fragmented to close cleanly,
+  **never write workarounds to force acceptance**. Freeze immediately (preserving any diff already written) and report
+  to Tower using the shared evidentiary bar: **name which Ticket premise is refuted by which source `file:line`, and
+  which acceptance criterion or declared interface following the Ticket would break**. If the goal can be finished
+  cleanly within the Ticket's boundary (or only needs a supporting path via scope expansion), keep going instead of
+  freezing.
 - **Acceptance conflict or discrepancy.** When acceptance criteria conflict with observed behavior or a blocker
   comment identifies a discrepancy, report the conflict and your recommendation to Tower.
-- **R1 blocks two separately acceptable outcomes.** Drop any outcome outside the Ticket and continue. If the diff
-  forms a single cohesive engineering closure (or is covered by explicit user single-delivery authorization), or if
-  the Ticket itself bundles both outcomes or is wrong, freeze the diff and report to Tower without cutting criteria
-  or starting R2.
-- **Resuming.** Resume after Tower sends its engineering ruling (such as a
-  [Split-Ticket Overrule](../pr-closeout-exceptions.md#split-ticket-overrule) or pure-engineering
-  [Supersede](../pr-closeout-exceptions.md#supersede)) or relays the user's decision. Share that ruling with Review,
-  and preserve the original review report verbatim when a split-Ticket block is overruled.
+- **Reviewer `[Ticket Flaw]` or R1 split-Ticket block.** On any Reviewer `[Ticket Flaw]`, freeze immediately and report
+  verbatim to Tower for user escalation without starting R2. On an R1 split-Ticket block naming two separately
+  acceptable outcomes: drop any outcome outside the Ticket and continue; if the diff forms a single cohesive
+  engineering closure (or is covered by explicit user single-delivery authorization), or if the Ticket itself bundles
+  both outcomes or is wrong, freeze the diff and report to Tower without cutting criteria or starting R2.
+- **Resuming.** Resume after Tower sends its engineering ruling (such as an evidence-backed
+  [Split-Ticket Overrule](../pr-closeout-exceptions.md#split-ticket-overrule)) or relays the user's decision (including
+  a user-approved [Supersede](../pr-closeout-exceptions.md#supersede)). Share that ruling with Review, and preserve the
+  original review report verbatim when a split-Ticket block is overruled.
 
 ## Joint Co-dispatch Execution
 

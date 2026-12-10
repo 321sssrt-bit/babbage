@@ -29,10 +29,12 @@ own `--mode enforce` checks under [Coder step 3](roles/coder.md#3-pr-budget-and-
   code lines (`code_budget`). Check the cost of splitting the work; the Code Train records its split-cost rationale
   in the [Closeout Report](roles/coder-closeout.md#closeout-report). If a single-Ticket diff can be split without
   loss, block release (reviewers mark `[Blocking]` and cap `≤ 6/10`) and handle under
-  [Supersede](pr-closeout-exceptions.md#supersede) or escalate to the user. If splitting has a real cost (including
-  under [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule)), record the audit line and
-  rationale on the In-Flight Board and apply final review scores capped at `≤ 8/10` (or any stricter `SCORE_CAP`),
-  allowing indivisible high-quality PRs to clear `≥ 7/10`. For an authorized
+  [Supersede](pr-closeout-exceptions.md#supersede) or escalate to the user; if a Reviewer already raised a split-Ticket
+  `[Blocking]` finding, adjudicate it strictly under
+  [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule) first (escalating to the user when both
+  sides' factual claims hold). When no open split-Ticket blocker remains and splitting has a real cost, record the
+  audit line and rationale on the In-Flight Board and apply final review scores capped at `≤ 8/10` (or any stricter
+  `SCORE_CAP`), allowing indivisible high-quality PRs to clear `≥ 7/10`. For an authorized
   [Controlled Co-dispatch](dispatch-reference.md#controlled-co-dispatch) PR (`Tickets:` + `Joint Delivery`), reviewers
   apply the authorized 2-Ticket exemption in [Reviewer Role](roles/reviewer.md#scoring-110) under the `8/10`
   `SCORE_CAP`; when `standard-dual` passes with both routes `≥ 7/10` and zero other open in-scope `[Blocking]`
