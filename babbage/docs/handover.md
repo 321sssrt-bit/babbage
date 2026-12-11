@@ -34,7 +34,7 @@ before each Train launch, **(2)** after closeout/merge, **(3)** at the end of ev
    `Isolated Resources`, `PR`, `Origin`, `Train Type`, `Visual Workflow`, `Status` (incl. `Frozen Dirty`), `Run ID`,
    `Code Ref`, `Job Handle`, `Resource Lock`, `Budget Remaining`, `Last Progress / Artifacts`, `Pending Review SHA`,
    `Presented Visual SHA`, `PR Repair Batches Used`, `Clean Rebase Records`. Carry in `Pending Work`:
-   [CI wait](pr-ops-branches-recovery.md#optional-ci-backoff), per-Train progress markers, next check times and
+   [CI wait](pr-ops-branches-recovery.md#optional-ci-backoff), `next patrol time`, per-Train markers, `silent-since` &
    no-progress counts, takeover note, unfinished Supersede or De-bundle steps
    ([exceptions](pr-closeout-exceptions.md#supersede)), `501–1000` Co-dispatch notes,
    [Seam Review](pr-ops-branches-recovery.md#integration-branches) state (cycles spent `0–2`, prior blocking IDs,
@@ -130,11 +130,11 @@ In-Flight Board. Ignore legacy `Outgoing Tower`, `Outgoing Towers`, `Transferred
 
 Monitor unarchived Trains awaiting work/report. **`Pull Reports`.** Pull in `Continuous Advance` without watch/CI timer.
 **`Queue`.** Keep callbacks primary. Arm a silence check in `Continuous Advance` or `PR-only Brake` while Tower expects
-a Train report (incl. PR-less), from launch/progress; skip CI/Tower/user waits. Use one deduplicated one-shot
-`schedule_task` for both modes (`bindToCurrentThread: true`, `freshSession: false`). Reconcile on launch, wakes,
-handover, state (`30m` first/after read/progress; keep markers, next check times & counts). Schedule earliest check
-(token + IDs); cancel prior timer, ignore stale tokens. On reconciliation, use `t3_thread_read` immediately on each
-still-eligible Train whose next check time is at or before now; process each usable report once (by run/report id);
-reset on progress; increment on no-progress checks; failed Queue per [routing](routing.md#runtime-provider-failure).
-At `4` such checks, stop monitoring that Train and escalate. If scheduling is unavailable, report which Trains lack
-a silence check. Cancel the timer via `delete_scheduled_task` on handover, on `Stopped`, or when none remain eligible.
+a Train report (incl. PR-less); skip CI/Tower/user waits. Use one deduplicated `30m` one-shot `schedule_task`
+(`bindToCurrentThread: true`, `freshSession: false`), token-only prompt (no Train IDs); ignore stale tokens. Keep
+`next patrol time`, markers, `silent-since` (set at launch/eligibility; reset with count on progress) & counts.
+Reconcile on launch, wakes, takeover, state: on patrol wake or `next patrol time <= now`, sweep all eligible Trains via
+`t3_thread_read` first (process reports once by run/report id; if silent `≥ 25m`, increment count & advance
+`silent-since`; failed Queue per [routing](routing.md#runtime-provider-failure); at count `4`, stop monitoring that
+Train & escalate); cancel via `delete_scheduled_task` on handover, `Stopped`, or none eligible, else keep future timer
+or arm future restored/`30m` (cancel prior). If scheduling is unavailable, report which Trains lack a silence check.
