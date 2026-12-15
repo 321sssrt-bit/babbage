@@ -20,6 +20,9 @@ that ancestor.
   Rerun the applicable final gate after rebase and require it to pass before merging.
 - If the base changed only unrelated modules and the PR can merge directly, proceed through the release rules.
   Recheck the remote base and head before merging. Recompute the comparison if either has advanced.
+  For Sweepers keep the fetched PR base as `<base>` at [closeout](pr-closeout.md#closeout-checks).
+  Use the execution Train's actual base for `--sweep-base` (defaults to `<base>`).
+  It must equal the unique merge-base so deletion checks cover the whole PR and exclude unrelated base changes.
 - After rebase, run `git range-diff <old-base>..<old-head> <new-base>..<new-head>` to verify that the PR's intent
   and the base changes are preserved. After verifying the remote commit, push the rewritten branch with
   `git push --force-with-lease=<branch>:<expected-remote-sha>`.
@@ -152,8 +155,14 @@ Integration Branch closeout PR (subject to all non-visual release gates in [Rele
    current head. Escalate unknown causes or missing permissions to the user. A matching default-branch failure
    cannot justify release. Pending checks follow [Remote CI decisions](pr-ops.md#remote-ci-decisions).
 
-**External bots.** Read bot reviews and unresolved threads once before release via `pull_request_read`
-(`include: ["comments", "threads"]`). Send findings to the original Train to verify.
+**Complete the combined read.** Reuse the [release read](pr-ops.md#3-remote-ci-and-recovery) for bot reviews and
+unresolved threads. Follow every `conversation.nextCursor` via `pull_request_read` with the same includes and
+`cursor`. Recover missing or truncated conversations and thread `moreComments` via GitHub API. Reconcile
+`checks.incomplete`, placeholders and missing checks against GitHub. Hold while evidence is incomplete and apply
+[Remote CI decisions](pr-ops.md#remote-ci-decisions) to pending checks. If the head changes, discard old pages
+and restart all release checks on the new head.
+
+**External bots.** Send findings to the original Train to verify.
 Fix real defects and address false positives under
 [section 1 of PR Operations](pr-ops.md#1-pr-writing-formal-prs-and-public-comments). Wait only if the target
 repository's `AGENTS.md` or `CONTRIBUTING.md` declares the bot blocking and specifies a completion signal and an

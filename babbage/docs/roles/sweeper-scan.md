@@ -2,9 +2,14 @@
 
 Follow [Common Discipline](common-discipline.md). The `Sweeper` scans and the `Sweeper Verifier` rechecks candidates.
 Inputs are the `base SHA`, shard, categories and exclusion list. Verification also receives the candidate list.
-The isolated worktree's HEAD must match the `base SHA`. Check out that revision in the worktree if needed
-and verify HEAD. Find candidates within the shard and gather reference Evidence across the repository.
-Keep tracked files intact and return the report directly.
+
+Both roles share the workspace. Never run checkout, reset, clean or any other write there.
+Disable lazy fetching (`GIT_NO_LAZY_FETCH=1`). Read repository content only from Git objects at the
+supplied `base SHA`, regardless of HEAD, the index or local files. From the repo
+root, use `git ls-tree -r <base-sha>` and `git cat-file blob <base-sha>:<path>` for candidates in the shard.
+Search the entire tree with `git grep -n -e <pattern> <base-sha> --` and inspect blobs for the
+[required reference checks](#required-repository-wide-reference-checks), including dynamic and non-code uses.
+Report missing objects or incomplete checks and retain affected items. Return reports directly.
 
 ## Shared Protections and Deletion Units
 
@@ -44,14 +49,14 @@ to a candidate, record those dependencies for batch verification. Check referenc
 ## 3. Outdated Documentation
 
 Use the Judgment tier for historical reports, investigations, plans and superseded specifications. Record
-whether the subject still exists and is active, the last modification time and sources of links. Preserve
-documentation that is still active and useful.
+whether the subject still exists and is active, the last modification time (`git log -1 <base-sha> -- <path>`)
+and link sources. Preserve documentation that is still active and useful.
 
 ## 4. Unreferenced Code
 
 Use the Certain tier for files, functions and exports only after all repository-wide static and required
 reference checks find no references. If only units proposed for the same batch refer to an item, provide
-dependency Evidence for batch verification. JS/TS Knip reports and Rust `dead_code` warnings can assist.
+dependency Evidence for batch verification. Only use existing Knip or Rust `dead_code` reports for that commit.
 Complete the repository-wide checks. Functions and exports must be removable in whole lines. List items
 requiring rewrites under "Retained for follow-up".
 

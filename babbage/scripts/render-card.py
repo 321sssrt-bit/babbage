@@ -187,6 +187,8 @@ def render(data: object) -> str:
     )
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
     ap = CardArgParser(prog="render-card.py", usage="render-card.py [--out PATH] [file]", allow_abbrev=False)
     ap.add_argument("file", nargs="?"); ap.add_argument("--out")
     ns = ap.parse_args()

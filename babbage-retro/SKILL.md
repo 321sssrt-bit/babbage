@@ -14,27 +14,26 @@ before running commands or passing paths.
 
 ## 1. Set Read-only Scope and Routing
 
-- Default to recent Tower threads, completed or troubled Trains and their PRs in this project, or use user-named
-  thread links, dataset directories or repos. Use `t3_thread_search` for initial lead discovery — it searches active
-  threads only, skips subagent threads and is not exhaustive — while sizing shards from indexes, directory listings,
-  counts and lightweight metadata, keeping step 2's bounded `activity` drill-down and sample verification. Ask for
-  clarification only if the target cannot be identified.
+- Use any named repo, batch, dataset, run record or thread link. Default to this project's recent Tower threads,
+  completed or troubled Trains and their PRs. Ask only if the target is unclear. Size shards from indexes,
+  listings, counts and metadata.
+  For threads, use `t3_thread_search` for initial lead discovery (it searches active threads only, skips subagent
+  threads and is not exhaustive), retaining bounded `activity` drill-down and sample verification.
 - Follow §1–2 of [Routing Rules](../babbage/docs/routing.md) for read-only routing. Use existing Git refs, record
   each ref and SHA, keep refs unchanged and skip `git fetch`. Apply user-selected models to named shards and resolve
   the rest via `Sharded Exploration` and `Deep Exploration`. Check local availability and fixed effort before
   dispatch; if missing or unavailable, stop and direct the user to `/babbage-setup` (`$babbage-setup` in Codex).
 
-## 2. Run N+1 Parallel Read-only Explorations
+## 2. Run Read-only Explorations
 
 Dispatch locally with `delegate_task` (`isolation: "shared"`, `mode: "async"`), explicit `target.providerInstanceId`,
 `target.model`, `target.options` and a `title` under [Thread Titles](../babbage/docs/thread-titles.md). Start each
 prompt with expanded `Role instruction: Read <skill-dir>/docs/roles/explorer.md first.` and `Skill dir: <skill-dir>`.
-Cite a source for every observation.
 
-Read [Exploration Prompt Templates](../babbage/docs/retro-reference.md#1-exploration-prompt-templates-and-checklists)
-first. Dispatch N `Sharded Exploration` shards (sample shards plus a `Trace Shard` when threads are in scope) and one
-`Deep Exploration` covering all seven questions. Collect all reports before concluding; dispatch at most one extra
-read-only investigation if a shard needs wider scope, keeping full session/log/dataset reads inside shards.
+Read [Exploration Templates](../babbage/docs/retro-reference.md#1-exploration-prompt-templates-and-checklists) first.
+Apply [Read-only Shard Concurrency](../babbage/docs/dispatch-reference.md#read-only-shard-concurrency) across
+sample shards, a `Trace Shard` for threads, one `Deep Exploration` and at most one wider follow-up if needed.
+Keep full session/log/dataset reads inside shards. Collect all reports before concluding.
 
 ## 3. Attribute Model and Workflow Results
 

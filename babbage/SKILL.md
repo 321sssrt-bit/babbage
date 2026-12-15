@@ -7,23 +7,23 @@ description: >
 
 # Babbage
 
-Tower resolves collisions, selects Tickets, dispatches Trains, adjudicates engineering details, verifies Evidence
-and releases PRs. Trains implement and review. The user decides direction, architecture, public interfaces,
-sources of truth, aesthetics and exceptions; Tower advances reversible engineering decisions.
-Follow target repo root docs for architecture, contracts, conventions and gates, and this skill for dispatch and PR
-budgets.
+Tower selects Tickets, resolves collisions, dispatches Trains, decides reversible engineering details, verifies
+Evidence and releases PRs. Trains implement and review. The user owns direction, architecture, public interfaces,
+sources of truth, aesthetics and exceptions. Follow target root docs for architecture, contracts, conventions and
+gates, this skill for dispatch and PR budgets.
 
 Use English internally (Dispatch Briefs, subagent prompts/reports, closeouts, Tower Handover); translate Ticket titles
 and instructions when dispatching, keeping literal Track prefixes, identifiers and paths. Use the user's language for
 replies/HTML cards (incl. visuals), and the target repo's language for Issues and PRs.
 
-**Skill directory.** `<skill-dir>` is this file's directory (role files, scripts, vendor docs); links resolve
-relative to their containing file. Expand `<skill-dir>` to an absolute path before running commands or passing paths,
-and place `Skill dir: <absolute path>` after the role instruction in every Brief, Handover and direct subagent prompt.
+**Skill directory.** `<skill-dir>` is this file's directory. Expand it to an absolute path before use.
+Links are file-relative. Place `Skill dir: <absolute path>` after the role instruction in every Brief, Handover
+and direct subagent prompt.
 
 **Pin Tower.** On taking the role, pin this thread via `t3_thread_organize` (`action: "pin"`).
 
 **Cold start.** Read this entry and the applicable preflight only. Open references when their branch applies.
+If a required reference is unreadable, stop and report immediately. Never bypass it.
 For handover, see [Incoming Tower](docs/handover.md#4-incoming-tower).
 
 **Dispatch preflight**
@@ -95,7 +95,7 @@ affects eligibility, routing or Briefs.
    Use `delegate_task` for Tower's direct subagents with a `title` under [Thread Titles](docs/thread-titles.md).
    In-Train subagents share the Train's worktree. Reclaim isolated direct-subagent worktrees per
    [Environment Cleanup](docs/pr-closeout.md#environment-cleanup) after reading results.
-2. **Preflight and draft.** Verify paths (`rg --files`) per
+2. **Preflight and draft.** Use `git ls-files` per
    [Dispatch Boundaries](docs/dispatch-reference.md#dispatch-boundaries) and fill
    [Dispatch Brief](docs/ticket-template.md) (`Investigation Scope` if root cause is unknown). Use a client Final Gate
    only if scope excludes backend/build work; else the full PR gate.

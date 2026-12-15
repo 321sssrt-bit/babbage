@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-# Usage: check-scope.py --repo <dir> --allow <path> [--allow <path> ...] [--exclude <path> ...] <base_ref> [head_ref]
+# Usage: check-scope.py --repo <dir> --allow <path> [--allow <path> ...] [--exclude <path> ...] [--deletion-only] <base_ref> [head_ref]
 # Stateless closeout hard gate verifying changed paths in merge-base..head stay within Allowed Files and miss Exclusions.
 # Exits 0 on PASS, 1 on FAIL, 64 on usage errors, 65 on Git errors.
 from __future__ import annotations
-import argparse, os, re, subprocess, sys
+import argparse, re, subprocess, sys
+sys.dont_write_bytecode = True  # Keep the installed runtime clean for the next batch.
+from git_range import git_env, repo_root, resolve
+from scope_paths import git_path, relative_path
 
-ABS_PATH_RE, GLOB_CHAR_RE, NEW_PREFIX_RE = re.compile(r"^(?:/|[A-Za-z]:[/\\])"), re.compile(r"[*?\[\]]"), re.compile(r"^new:\s*(.+)$", re.I)
+NEW_PREFIX_RE = re.compile(r"^new:\s*(.+)$", re.I)
 NONE_TOKENS = frozenset({"none", "n/a", "na", "null", "nil", "empty", "—"})
-GIT_OVERRIDE_VARS = frozenset({
-    "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
-})
 
 class ScopeArgParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
@@ -25,12 +24,7 @@ def normalize_rule(raw: str, *, allow_new: bool, allow_none: bool) -> tuple[str 
     if allow_none and tok.strip().lower() in NONE_TOKENS: return None, None
     if allow_new and (nm := NEW_PREFIX_RE.match(tok)): tok = nm.group(1)
     if not tok.strip(): return None, "empty path"
-    if tok.startswith("~") or ABS_PATH_RE.match(tok): return None, f"absolute path '{tok}' is forbidden"
-    if GLOB_CHAR_RE.search(tok): return None, f"wildcard/glob path '{tok}' is forbidden"
-    norm = re.sub(r"^(?:\./)+", "", tok).rstrip("/")
-    if not norm or norm == ".": return None, f"repository root '{tok}' is forbidden"
-    if any(p in {"", ".", ".."} for p in norm.split("/")): return None, f"invalid path traversal or segment in '{tok}'"
-    return norm, None
+    return relative_path(tok)
 
 def expand_rules(raw_items: list[str], flag: str, *, allow_new: bool, allow_none: bool, ap: ScopeArgParser) -> list[str]:
     rules: list[str] = []
@@ -41,16 +35,39 @@ def expand_rules(raw_items: list[str], flag: str, *, allow_new: bool, allow_none
     return rules
 
 def _git(repo: str, env: dict[str, str], *args: str, text: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", repo, *args], env=env, capture_output=True, text=text)
+    return subprocess.run(["git", "-C", repo, *args], env=env, capture_output=True, encoding="utf-8" if text else None, errors="replace" if text else None)
+
+def deletion_only(root, env, base, head):
+    # Without rename detection each rename has an added side, even for empty files.
+    args = ("--ignore-submodules=none", "--no-relative", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, head, "--")
+    def records(fmt):
+        proc = _git(root, env, "diff", fmt, *args, text=False)
+        if proc.returncode: fail_git(f"git diff {fmt} failed: {proc.stderr.decode('utf-8', 'replace')}")
+        return proc.stdout.split(b"\0")[:-1]
+
+    raw, stats = records("--raw"), records("--numstat")
+    if len(raw) != 2 * len(stats): fail_git("inconsistent git diff records")
+    for meta, name, stat in zip(raw[::2], raw[1::2], stats):
+        old, new, _, _, status = meta[1:].split()
+        added, removed, path = stat.split(b"\t", 2)
+        if path != name: fail_git("inconsistent git diff paths")
+        # A deleted empty file is a deletion. A mode change, type change or binary is not.
+        if added != b"0" or not removed.isdigit(): return False
+        if status != b"D" and not (status == b"M" and old == new and int(removed) > 0): return False
+    return bool(stats)
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
     ap = ScopeArgParser(
         prog="check-scope.py", allow_abbrev=False,
-        usage="check-scope.py --repo <dir> --allow <path> [--allow <path> ...] [--exclude <path> ...] <base_ref> [head_ref]",
+        usage="check-scope.py --repo <dir> --allow <path> [--allow <path> ...] [--exclude <path> ...] [--deletion-only] <base_ref> [head_ref]",
     )
+    ap.add_argument("--pinned-merge-base", help=argparse.SUPPRESS)
     ap.add_argument("--repo", default=".")
     ap.add_argument("--allow", action="append", default=[], help="one literal allowed file or directory (repeatable)")
     ap.add_argument("--exclude", action="append", default=[], help="one literal excluded file or directory (repeatable)")
+    ap.add_argument("--deletion-only", action="store_true", help="require only text deletions between the specified commits")
     ap.add_argument("refs", nargs="+")
     ns = ap.parse_args()
     if not ns.repo.strip(): ap.error("--repo must be a non-empty directory path")
@@ -60,36 +77,17 @@ def main() -> None:
     exclude_rules = expand_rules(ns.exclude, "--exclude", allow_new=False, allow_none=True, ap=ap)
     base_ref, head_ref = ns.refs[0], (ns.refs[1] if len(ns.refs) == 2 else "HEAD")
 
-    env = {k: v for k, v in os.environ.items() if k not in GIT_OVERRIDE_VARS}
-    top = _git(ns.repo, env, "rev-parse", "--show-toplevel")
-    if top.returncode != 0 or not top.stdout.strip():
-        fail_git(f"cannot resolve Git repository {ns.repo!r}: {top.stderr.strip() or f'not a Git repository: {ns.repo!r}'}")
-    root = top.stdout.strip()
+    env = git_env()
+    root = repo_root(ns.repo, env)
 
-    shas = []
-    for label, ref in (("base", base_ref), ("head", head_ref)):
-        p = _git(root, env, "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}")
-        if p.returncode != 0:
-            hint = "pass an explicit base commit" if label == "base" else "pass a valid commit ref"
-            fail_git(f"cannot resolve {label} ref {ref!r} to a commit ({p.stderr.strip() or f'invalid {label} ref'}); {hint}")
-        shas.append(p.stdout.strip())
-    base_sha, head_sha = shas
-
-    mb = _git(root, env, "merge-base", "--all", base_sha, head_sha)
-    if mb.returncode == 1:
-        fail_git(f"no common ancestor between {base_ref!r} ({base_sha[:12]}) and {head_ref!r} ({head_sha[:12]}); pass an explicit base commit")
-    if mb.returncode != 0:
-        fail_git(f"cannot compute merge-base for {base_ref!r} and {head_ref!r} ({mb.stderr.strip() or f'git merge-base exited {mb.returncode}'}); pass an explicit base commit")
-    ancestors = [ln.strip() for ln in mb.stdout.splitlines() if ln.strip()]
-    if len(ancestors) > 1:
-        fail_git(f"multiple best common ancestors ({', '.join(a[:12] for a in ancestors)}) between {base_ref!r} and {head_ref!r} (criss-cross merge); pass an explicit base commit")
-    mb_sha = ancestors[0]
+    base_sha, head_sha, mb_sha = resolve(root, base_ref, head_ref, env, ns.pinned_merge_base)
     mb_short = subprocess.check_output(["git", "-C", root, "rev-parse", "--short", mb_sha], env=env, text=True).strip()
     head_short = subprocess.check_output(["git", "-C", root, "rev-parse", "--short", head_sha], env=env, text=True).strip()
 
-    dp = _git(root, env, "-c", "diff.relative=false", "diff", "--no-relative", "--name-status", "-z", "-M", mb_sha, head_sha, text=False)
+    start = base_sha if ns.deletion_only else mb_sha
+    dp = _git(root, env, "-c", "diff.relative=false", "diff", "--no-relative", "--name-status", "-z", "-M", "--ignore-submodules=none", start, head_sha, "--", text=False)
     if dp.returncode != 0:
-        fail_git(f"cannot diff {mb_sha[:12]}..{head_sha[:12]}: {dp.stderr.decode('utf-8', 'replace').strip() or f'git diff exited {dp.returncode}'}")
+        fail_git(f"cannot diff {start[:12]}..{head_sha[:12]}: {dp.stderr.decode('utf-8', 'replace').strip() or f'git diff exited {dp.returncode}'}")
     toks = [t.decode("utf-8", errors="surrogateescape") for t in dp.stdout.split(b"\x00") if t]
     paths: set[str] = set()
     i = 0
@@ -99,6 +97,12 @@ def main() -> None:
         paths.update(toks[i + 1 : i + 1 + step]); i += 1 + step
     changed = sorted(paths)
 
+    def exists_at_base(path):
+        return _git(root, env, "cat-file", "-e", f"{start}:{path}").returncode == 0
+    allow_rules = [git_path(path, exists_at_base) for path in allow_rules]
+    # A literal POSIX entry must not shadow a Windows exclusion of the same spelling.
+    exclude_rules = list(dict.fromkeys(rule for path in exclude_rules
+                                      for rule in (path, path.replace("\\", "/").rstrip("/"))))
     matches = lambda p, r: p == r or p.startswith(r + "/")
     excluded_hits, out_of_scope = [], []
     for rel in changed:
@@ -109,7 +113,9 @@ def main() -> None:
 
     for rel, rule in excluded_hits: print(f"EXCLUDED: {rel} (matched {rule})")
     for rel in out_of_scope: print(f"OUT_OF_SCOPE: {rel}")
-    verdict = "FAIL" if (excluded_hits or out_of_scope) else "PASS"
+    invalid_deletion = ns.deletion_only and not deletion_only(root, env, base_sha, head_sha)
+    if invalid_deletion: print("NOT_DELETION_ONLY: expected a nonempty diff containing only text deletions")
+    verdict = "FAIL" if (excluded_hits or out_of_scope or invalid_deletion) else "PASS"
     print(f"SCOPE_AUDIT VERDICT={verdict} checked={len(changed)} out_of_scope={len(out_of_scope)} excluded={len(excluded_hits)} merge_base={mb_short} head={head_short}")
     sys.exit(1 if verdict == "FAIL" else 0)
 

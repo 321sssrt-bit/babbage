@@ -25,7 +25,7 @@ and outbound comments under
      [Web Capture Specs](roles/viewer.md#web-capture-specs).
      Start each subagent prompt with its role instruction and the `Skill dir:` line, and pass each a `title`
      under [Thread Titles](thread-titles.md).
-     If only raw screenshots are available, make a comparison montage with `<skill-dir>/scripts/stitch-compare.sh`.
+     If only raw screenshots are available, make a comparison montage with `<skill-dir>/scripts/stitch-compare.py`.
    - **`REWORK`**. The implementation is obsolete. Stop and give the user Evidence to decide how to rework it.
    - **`CLOSE`**. The goal is obsolete or superseded. Stop and give the user Evidence to decide whether to close it.
 

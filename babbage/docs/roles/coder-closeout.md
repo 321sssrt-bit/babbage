@@ -68,12 +68,11 @@ Report Locator: <Train threadId> marker [Closeout Report] <full Head SHA> #<seq>
 
 - **PR Budget.** In the compact Tower summary, abbreviate `PR Budget:` to one line
   (`VERDICT=PASS SCORE_CAP=10/10 code_budget=<n> non_lock=<n>`) **only** when exit code is `0`, `VERDICT=PASS`, no
-  `WARN=` field appears, no exemption flag (`--allow-tests`, `--confirm-necessary`, `--integration-closeout`) was
-  used, and `non_lock <= 1000`. Compute `code_budget` from the script's `code_add` and `code_del` using
-  [check-pr-budget.sh](../../scripts/check-pr-budget.sh)'s rule: `code_add` when deletion-heavy (`code_del > 0`,
-  `code_add <= 250` and `code_del >= 4 * code_add`), and `code_add + code_del` otherwise. Under any other outcome (any
-  `WARN=` such as `WARN=WARN_TEST_QUOTA`, any non-`PASS` verdict such as `WARN_500_SPLIT_CHECK` or
-  `PASS_NECESSARY_1000`, any exemption flag, `non_lock > 1000`, or nonzero exit), include the full script output line
+  `WARN=` field appears, no exemption flag (`--allow-migration`, `--allow-tests`, `--confirm-necessary`,
+  `--integration-closeout`) was used, and `non_lock <= 1000`. Copy `code_budget` from the script.
+  Under any other outcome (any `WARN=` such as `WARN=WARN_TEST_QUOTA`, any non-`PASS` verdict such as
+  `WARN_500_SPLIT_CHECK` or `PASS_NECESSARY_1000`, any exemption flag, `non_lock > 1000`, or nonzero exit),
+  include the full script output line
   and rationale in the summary. The private full report always keeps the complete script output line (adding a concise
   rationale when any `WARN_*` triggers or `non_lock > 1000`, explaining real split cost, test necessity, or citing the
   Brief's `Joint Delivery` Co-dispatch authorization).

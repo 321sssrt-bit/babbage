@@ -7,9 +7,26 @@ steps 3–4.
 ## 1. Exploration Prompt Templates and Checklists
 
 Prepend the expanded `Role instruction:` and `Skill dir:` lines from `/babbage-retro` step 2 to every exploration
-prompt, and require the [Exploration](roles/explorer.md) report format ending with the exploration's own tool call
-count. For one or two Trains without batch data, use one sample shard and one workflow investigation, plus the
-`Trace Shard` when threads are in scope.
+prompt. Require a source for every observation and the [Exploration](roles/explorer.md) report format ending with
+the exploration's own tool call count. Schedule all shards and follow-ups together under
+[Read-only Shard Concurrency](dispatch-reference.md#read-only-shard-concurrency). For one or two Trains without
+batch data, use one sample shard and one workflow investigation, plus the `Trace Shard` when threads are in scope.
+
+### Archived Train Discovery
+
+Use this lookup only for Babbage batches in scope. Sample other batches, repositories, datasets and run records
+directly, without requiring a Tower, Train or index.
+
+1. Identify each target project and batch. Query its `merged-trains.tsv` read-only with
+   `<skill-dir>/scripts/handover-state.py list-merged --project-id <project> --batch-id <batch>`.
+   Match scoped Tickets and PRs to `train_thread_id`, grouping member Tickets for the same PR and head.
+2. For missing indexes or gaps in coverage, use `t3_thread_list` (`includeSubagents: true`, target `projectId`,
+   `limit: 50`). Page with `nextCursor` as `cursor` for at most three pages per project, stopping early when
+   covered or exhausted. Use relevant subagents' `parentThreadId` values as candidate Train IDs.
+3. For remaining gaps, read a retired Tower's `Report Locator` only if the user explicitly included that Tower
+   in the read-only retrospective audit. This never relaxes [incoming Tower isolation](handover.md#4-incoming-tower).
+4. Treat all hits as candidates only. Have the sample shard verify each in the Train thread against the actual
+   PR URL and recorded full `Head SHA` as below. Mark unresolved samples unavailable.
 
 ### Sample Shards (Sharded Exploration)
 
@@ -17,9 +34,8 @@ Use `Sharded Exploration` for 1–8 non-overlapping sample shards. Read each Cod
 **Train thread** via [Readback Lookup](roles/coder-closeout.md#readback-lookup) against the shard's recorded head
 SHA. Also accept legacy unmarked full reports in the Train thread (`PR:` + `Head SHA:` + `Review Tally:`) on an exact
 PR and Head SHA match. If neither a matching marked report (or verified delta chain) nor a matching legacy unmarked
-report (or verified delta chain) nor a matching legacy unmarked report exists in the Train thread, mark that sample as
-unavailable. Accept both legacy `Review Tally` and `Review Tally (R1)` without double-counting the same report,
-keeping R2 new findings separate.
+report exists in the Train thread, mark that sample as unavailable. Accept both legacy `Review Tally` and
+`Review Tally (R1)` without double-counting the same report, keeping R2 new findings separate.
 
 ```text
 Shard Scope: <non-overlapping thread links, PRs, dataset paths, or recorded Git refs and SHAs, plus any

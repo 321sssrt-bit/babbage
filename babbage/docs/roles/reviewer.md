@@ -15,11 +15,12 @@ Apply these Dispatch Brief fields and Tower notices as follows.
 | Input | Review effect |
 |---|---|
 | `Test-infra Ticket: tests allowed` | Apply `--allow-tests` below for test-infra and batch integration test Tickets. |
+| `Migration Authorization: allowed` | Apply `--allow-migration` only to the authorized single Ticket. For `WARN_MIGRATION_SIZE`, verify split cost independently. |
 | `PR-only brake` | Review remains read-only under the merge brake. |
 | `Investigation Scope` | Use this as the initial allowed edit list. Include only Tower-approved edit expansions (never read-only investigation paths). |
 | `[Lightweight Check]` | A same-PR check carries forward its reviewed anchor and consumes no new review round. |
 | `[Tower Closeout Approval]` | On an assigned `R2-closeout`, recheck the approved fix on the original blocking route. |
-| `Tickets:` + `Joint Delivery:` | Read both member Tickets and verify each plus their interaction. Apply the split-Ticket and budget rules below. |
+| `Tickets:` + `Joint Delivery:` | Pass `--co-dispatch`. Read both member Tickets and verify each plus their interaction. Apply the split-Ticket and budget rules below. |
 
 Use the supplied budget trial, when present, under [Shared Review Trial](../pr-budget.md#shared-review-trial).
 
@@ -81,6 +82,7 @@ pair under [Shared Review Trial](../pr-budget.md#shared-review-trial) and apply
 [Verdicts and Flags](../pr-budget.md#verdicts-and-flags) using the Dispatch Brief and any Tower ruling. Read `VERDICT`,
 `SCORE_CAP` and any `WARN` field. Supply static Evidence for items
 requiring judgment, including whether an oversized change can be split into independent deliveries without loss.
+Migration authorization alone never bars a split-Ticket blocker.
 Check authorization for one-off acceptance tests even within quota. When `WARN_TEST_QUOTA` triggers, mark
 `[Blocking]` if the added tests are one-off acceptance scripts or lock implementation details; otherwise allow
 verified contract tests up to `SCORE_CAP`.

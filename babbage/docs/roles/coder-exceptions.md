@@ -3,7 +3,7 @@
 On-demand exception reference for [Coder Role](coder.md). Read only when hitting a scope expansion, visible-change
 upgrade, batch-test production defect, delegate failure, Brief amendment, degraded-single review, finding rejection,
 review deadlock, repeated gate failure, post-gate behavior change, `[Tower Closeout Approval]`, conflicting/bundled
-Ticket, or controlled Co-dispatch / De-bundle.
+Ticket, `- Direct Final Gate:` or controlled Co-dispatch / De-bundle.
 
 ## Scope Expansion and Visible Changes
 
@@ -57,6 +57,14 @@ a substantive review consume no review round. Resume the same slot, round, findi
    [Viewer](viewer.md).
    Carry forward completed reviews at their actual reviewed SHA and apply the ordinary review rules to any later
    diff. Hold release for the required visual evidence and [visual approval](../pr-closeout.md#release).
+
+## Final Gate
+
+With `- Direct Final Gate:` under `## Gates`, the Code Train runs even long gates directly in its own worktree
+without a delegate. A missing route alone never authorizes direct execution. Follow the full
+[Gate Runner procedure and report](gate-runner.md). Verify the pinned final HEAD and clean worktree first.
+Stop on any verification failure. Run commands in order with only assigned isolated resources, report every
+exit code and the last 30 lines of each failure, and shut down all processes you started even on failure.
 
 ## Review and Gate Escalations
 

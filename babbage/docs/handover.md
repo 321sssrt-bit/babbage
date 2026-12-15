@@ -1,6 +1,6 @@
 # Tower Handover
 
-Single source for Tower handover thresholds, snapshot/pointer transfer and monitoring (English; link in user language).
+Use English for handover and the user's language for the link.
 
 ## 1. Checkpoints and Thresholds
 
@@ -22,28 +22,28 @@ before each Train launch, **(2)** after closeout/merge, **(3)** at the end of ev
 
 `<skill-dir>/scripts/handover-state.py` (`gen-<g>-<launch-id>.json`, `decisions.tsv`): `projectId` = thread metadata;
 `batchId` = Gen 1's verified `threadId`, unchanged across gens/retries (`--project-id`, `--batch-id`, `--generation`).
-1. **Append decisions.** Record active decisions, standing preferences absent from Project Ledger and temporary user
+1. **Append** active decisions, preferences absent from Project Ledger and temporary user
    instructions ([Dispatch Concurrency](dispatch-reference.md#dispatch-concurrency) override) via
-   `handover-state.py append`, folded into `User Decisions` (never inline; handle pre-seal stops/brakes/decisions).
-2. **Cancel waits & seal snapshot.** Run `unwatch_pull_request` and `delete_scheduled_task` on watches/timers. Build
-   snapshot JSON with top-level `Skill dir`, `Tower Runtime Mode`, `Routing Cooldowns`, `Pool Cursors`,
-   `Project Ledger`, `Batch State`, `Authorized Ticket Scope`, `Target Base`, `Merged Batch Tickets`, `In-Flight Board`,
-   `Active Direct Subagents`, `Pending Work`; board `Train`, `Wave`, `Runtime Mode`, `Report Delivery` (`Pull Reports`
-   if incompatible per [routing](routing.md#cross-driver-tool-approval-limits), else `Queue`), `Ticket`,
-   `Co-dispatch Overlap`, `Member Ticket State`, `Test Infrastructure Authorization`, `Allowed Files`,
-   `Isolated Resources`, `PR`, `Origin`, `Train Type`, `Visual Workflow`, `Status` (incl. `Frozen Dirty`), `Run ID`,
+   `handover-state.py append`, in `User Decisions` (never inline). Handle pre-seal stops/brakes/decisions.
+2. Run `unwatch_pull_request` and `delete_scheduled_task`. Keys: `Skill dir`, `Tower Runtime Mode`, `Routing Cooldowns`,
+   `Pool Cursors`, `Project Ledger`, `Batch State`, `Authorized Ticket Scope`, `Target Base`, `Merged Batch Tickets`,
+   `In-Flight Board`, `Active Direct Subagents`, `Pending Work`; board `Train`, `Wave`, `Runtime Mode`,
+   `Report Delivery` (`Queue`/[`Pull Reports`](routing.md#cross-driver-tool-approval-limits)), `Ticket`, `Train Type`,
+   `Co-dispatch Overlap`, `Member Ticket State`, `Migration Authorization`, `Test Infrastructure Authorization`,
+   `Allowed Files`, `Isolated Resources`, `PR`, `Origin`, `Visual Workflow`, `Status` (incl. `Frozen Dirty`), `Run ID`,
    `Code Ref`, `Job Handle`, `Resource Lock`, `Budget Remaining`, `Last Progress / Artifacts`, `Pending Review SHA`,
-   `Presented Visual SHA`, `PR Repair Batches Used`, `Clean Rebase Records`. Carry in `Pending Work`:
+   `Presented Visual SHA`, `PR Repair Batches Used`, `Clean Rebase Records`. `Pending Work` includes
    [CI wait](pr-ops-branches-recovery.md#optional-ci-backoff), `next patrol time`, per-Train markers, `silent-since` &
    no-progress counts, takeover note, unfinished Supersede or De-bundle steps
    ([exceptions](pr-closeout-exceptions.md#supersede)), `501–1000` Co-dispatch notes,
    [Seam Review](pr-ops-branches-recovery.md#integration-branches) state (cycles spent `0–2`, prior blocking IDs,
    reviewed SHA and repair child Tickets, distinct from per-Train `PR Repair Batches Used`), visual sign-offs and
    [launch](dispatch-reference.md#train-launch) / [amendments](roles/coder-exceptions.md#single-slot-brief-amendment).
-   Seal via `handover-state.py write` (`--launch-id <clientRequestId>`, `--as-of <UTC>`) as final state mutation.
-3. **Render pointer & launch.** Run `handover-state.py render-pointer --snapshot <path>` (`≤ 30` lines / `≤ 2,500`
-   chars; optional counts omit if tight; oversized required fields fail before launch without truncation). Use local
-   `t3_thread_launch` with `workspaceStrategy: {type: "root"}` and a stable `clientRequestId` matching
+   Merge notices from all `t3_queue(action: "list")` pages. Keep post-seal resend/relay. Add the 3 scope flags above to
+   `handover-state.py write --input - --print-pointer --launch-id <id> --as-of <UTC>` as final state mutation.
+3. **Launch** with stdout or `handover-state.py render-pointer --snapshot <path>` (`≤ 30` lines / `≤ 2,500` chars,
+   drop counts if tight, oversized fields fail before launch without truncation). Use local
+   `t3_thread_launch` with `workspaceStrategy: {type: "root"}` and a stable `clientRequestId` (`<id>`) matching
    `Launch Request ID` (`[A-Za-z0-9._-]{1,128}`, sanitized outgoing threadId + target gen, no `:`; `title` per
    [Thread Titles](thread-titles.md), inherit model/mode) in a fresh thread; never substitute `t3_thread_transfer`
    (`fork` or `merge_back`), which does not migrate resource locks, authorizations, PR watches, timers or uncollected

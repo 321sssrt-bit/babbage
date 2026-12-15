@@ -73,6 +73,21 @@ whether they represent the same provider and account type with separate quotas. 
 confirm its members and order. Preview one row per member using [Account Pools](routing.md#account-pools) and
 validate each row against capabilities. Keep single-instance rows when the user skips pooling.
 
+### Light Probe
+
+Only on explicit user request or at cold start with unknown pool availability, read
+[Account Pools](routing.md#account-pools) status and existing evidence first. Skip known working, cooling,
+ineligible and pinned-out members. Never probe on routine dispatch, inventory or pre-approval Retrospectives.
+
+- For one unresolved pool, in selection order, send at most one minimal read-only request per unknown instance,
+  two requests total per invocation. Stop at first success. No retries, background polling or paid calls without
+  authorization. Use the exact route, ask for only `OK`, supply no project data and permit no tools or writes.
+  If a bounded request is unavailable, leave availability unverified.
+- Report the instance and observation time locally. Success proves only that this request worked then.
+  It gives no remaining quota estimate. A generic 429, timeout, permission or transient error leaves quota
+  unknown. Report confirmed exhaustion separately under Account Pools. Probing never advances cursors, clears
+  cooldowns or automatically writes state. Obtain approval before persisting probe evidence.
+
 ## 5. Remote Sessions Outside Local Routing
 
 Outside Babbage's local routing flow ([routing rules](routing.md#2-local-execution-and-availability)), if you

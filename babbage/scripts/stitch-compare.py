@@ -1,8 +1,6 @@
-#!/usr/bin/env bash
-set -euo pipefail
-exec python3 - "$@" <<'PY'
+#!/usr/bin/env python3
 from __future__ import annotations
-import pathlib, shutil, struct, subprocess, sys, tempfile, zlib
+import os, pathlib, struct, sys, zlib
 
 BG_RGBA, BORDER_RGBA = bytes((24, 24, 27, 255)), bytes((63, 63, 70, 255))
 BEFORE_RGBA, AFTER_RGBA = bytes((251, 191, 36, 255)), bytes((52, 211, 153, 255))
@@ -17,6 +15,8 @@ def png_chunk(ctype: bytes, payload: bytes) -> bytes:
     return struct.pack(">I", len(payload)) + ctype + payload + struct.pack(">I", zlib.crc32(ctype + payload) & 0xFFFFFFFF)
 
 def unfilter_scanlines(raw: bytes, width: int, height: int, ch: int) -> list[bytearray]:
+    if len(raw) != height * (1 + width * ch):
+        raise ValueError("Invalid PNG scanline length")
     stride, rows, prev, pos = width * ch, [], bytearray(width * ch), 0
     for _ in range(height):
         ftype, row = raw[pos], bytearray(raw[pos + 1 : pos + 1 + stride])
@@ -37,38 +37,60 @@ def unfilter_scanlines(raw: bytes, width: int, height: int, ch: int) -> list[byt
         prev = row; rows.append(row)
     return rows
 
-def read_png_rgba(path: pathlib.Path, _allow_sips: bool = True) -> tuple[int, int, list[bytearray]]:
+def read_png_rgba(path: pathlib.Path) -> tuple[int, int, list[bytearray]]:
     if not path.is_file() or path.stat().st_size == 0: raise FileNotFoundError(f"Missing or empty PNG: {path}")
     data = path.read_bytes()
     if data[:8] != b"\x89PNG\r\n\x1a\n": raise ValueError(f"Not a PNG file: {path}")
     w = h = bit_depth = color_type = interlace = 0
-    trns, idat, pos = None, bytearray(), 8
+    palette, trns, idat, pos = b"", b"", bytearray(), 8
     while pos < len(data):
         length, ctype = struct.unpack(">I4s", data[pos : pos + 8])
         chunk, pos = data[pos + 8 : pos + 8 + length], pos + 12 + length
         if ctype == b"IHDR": w, h, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
+        elif ctype == b"PLTE": palette = chunk
         elif ctype == b"tRNS": trns = chunk
         elif ctype == b"IDAT": idat.extend(chunk)
         elif ctype == b"IEND": break
     if w <= 0 or h <= 0 or not idat: raise ValueError(f"Invalid PNG dimensions or missing image data: {path}")
-    if interlace != 0 or bit_depth != 8 or color_type not in (2, 6):
-        if _allow_sips and (sips := shutil.which("sips")):
-            with tempfile.TemporaryDirectory() as td:
-                conv = pathlib.Path(td) / "conv.png"
-                subprocess.run([sips, "-s", "format", "png", str(path), "--out", str(conv)], check=True, capture_output=True)
-                return read_png_rgba(conv, _allow_sips=False)
-        raise ValueError(f"Only 8-bit non-interlaced RGB/RGBA PNG is supported without sips (got color={color_type}, depth={bit_depth}, interlace={interlace}): {path}")
-    rows = unfilter_scanlines(zlib.decompress(bytes(idat)), w, h, 4 if color_type == 6 else 3)
-    if color_type == 6: return w, h, rows
-    opaque, trns_rgb, rgba_rows = b"\xff" * w, (struct.unpack(">HHH", trns[:6]) if trns and len(trns) >= 6 else None), []
-    for row in rows:
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
+    if interlace != 0 or bit_depth != 8 or channels is None:
+        raise ValueError(f"Expected 8-bit non-interlaced PNG (got color={color_type}, depth={bit_depth}, interlace={interlace}): {path}")
+    rows = unfilter_scanlines(zlib.decompress(idat), w, h, channels)
+    if color_type == 6:
+        return w, h, rows
+
+    opaque = b"\xff" * w
+    transparent = None
+    if color_type == 3:
+        count, remainder = divmod(len(palette), 3)
+        if not 1 <= count <= 256 or remainder or len(trns) > count:
+            raise ValueError(f"Invalid PNG palette or transparency data: {path}")
+        # Missing tRNS entries are opaque. translate needs a full byte lookup table.
+        tables = [palette[i::3].ljust(256, b"\0") for i in range(3)] + [trns.ljust(256, b"\xff")]
+    elif trns and color_type in (0, 2):
+        transparent = struct.unpack(">H" if color_type == 0 else ">HHH", trns)
+
+    for y, row in enumerate(rows):
         rgba = bytearray(w * 4)
-        rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4] = row[0::3], row[1::3], row[2::3], opaque
-        if trns_rgb is not None:
-            for x in range(w):
-                if (rgba[x * 4], rgba[x * 4 + 1], rgba[x * 4 + 2]) == trns_rgb: rgba[x * 4 + 3] = 0
-        rgba_rows.append(rgba)
-    return w, h, rgba_rows
+        if color_type == 3:
+            if max(row) >= count:
+                raise ValueError(f"PNG palette index out of range: {path}")
+            for i, table in enumerate(tables):
+                rgba[i::4] = row.translate(table)
+        elif color_type in (0, 4):
+            gray = row[::channels]
+            rgba[0::4] = rgba[1::4] = rgba[2::4] = gray
+            rgba[3::4] = row[1::2] if color_type == 4 else opaque
+            if transparent is not None:
+                rgba[3::4] = bytes(0 if g == transparent[0] else 255 for g in gray)
+        else:
+            rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4] = row[0::3], row[1::3], row[2::3], opaque
+            if transparent is not None:
+                for x in range(w):
+                    if (row[x * 3], row[x * 3 + 1], row[x * 3 + 2]) == transparent:
+                        rgba[x * 4 + 3] = 0
+        rows[y] = rgba
+    return w, h, rows
 
 def draw_text(buf: list[bytearray], x0: int, y0: int, text: str, scale: int, color: bytes, max_x: int) -> None:
     cursor = x0
@@ -85,7 +107,9 @@ def draw_text(buf: list[bytearray], x0: int, y0: int, text: str, scale: int, col
         cursor += 6 * scale
 
 def stitch_pair(before_path: pathlib.Path, after_path: pathlib.Path, out_path: pathlib.Path) -> pathlib.Path:
-    if out_path.resolve() in (before_path.resolve(), after_path.resolve()):
+    if out_path.resolve() in (before_path.resolve(), after_path.resolve()) or (
+        out_path.exists() and any(os.path.samefile(out_path, src) for src in (before_path, after_path))
+    ):
         raise ValueError(f"Output path must differ from input paths: {out_path}")
     w1, h1, rows1 = read_png_rgba(before_path)
     w2, h2, rows2 = read_png_rgba(after_path)
@@ -117,6 +141,8 @@ def stitch_pair(before_path: pathlib.Path, after_path: pathlib.Path, out_path: p
     return out_path.resolve()
 
 def main(argv: list[str]) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
     try:
         if len(argv) == 5 and argv[1] == "--dir":
             bdir, adir, odir = (pathlib.Path(a) for a in argv[2:5])
@@ -135,9 +161,8 @@ def main(argv: list[str]) -> int:
             print(stitch_pair(pathlib.Path(argv[1]), pathlib.Path(argv[2]), pathlib.Path(argv[3]))); return 0
     except (FileNotFoundError, ValueError, OSError, zlib.error, struct.error) as exc:
         print(f"ERROR: {exc}", file=sys.stderr); return 1
-    print("Usage:\n  stitch-compare.sh <before.png> <after.png> <out.png>\n  stitch-compare.sh --dir <before_dir> <after_dir> <out_dir>", file=sys.stderr)
+    print("Usage:\n  stitch-compare.py <before.png> <after.png> <out.png>\n  stitch-compare.py --dir <before_dir> <after_dir> <out_dir>", file=sys.stderr)
     return 2
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv))
-PY

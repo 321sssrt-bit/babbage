@@ -1,17 +1,15 @@
 # Train Closeout, Release and Environment Cleanup
 
-Tower handles Train closeout, release and worktree cleanup here. Follow
-[PR Operations](pr-ops.md#1-pr-writing-formal-prs-and-public-comments) for language, user's language for releases, and
+Use [PR language](pr-ops.md#1-pr-writing-formal-prs-and-public-comments), user language for releases and
 [takeover preflight](pr-takeover.md) for takeovers.
 
 ## Adjudication
 
-- **Mandatory diff inspection.** Read the actual `git diff` (or target files) and context before ruling; cite
-  `head:path:line` (`<sha>:path:line` for deletions; head check evidence for CI exceptions) — never rule from
-  summaries or unverified citations. For diffs > ~300 lines, Tower may delegate read-only extraction per
-  [Large-Diff Evidence](pr-closeout-exceptions.md#large-diff-evidence), retaining final authority and all limits below.
-- Approve extra read-only reads directly (never updating Board `Allowed Files`); approve collision-free edit
-  expansions per [Scope Audit](pr-closeout-exceptions.md#scope-audit) (unchanged criteria/visuals; update
+- Before ruling, read `git diff` or files in context. Cite `head:path:line` (`<sha>:path:line` for deletions,
+  head check evidence for CI exceptions). For > ~300 lines, Tower may delegate read-only extraction per
+  [Large-Diff Evidence](pr-closeout-exceptions.md#large-diff-evidence), retaining authority and limits.
+- Allow extra reads (keep Board `Allowed Files`), collision-free edit expansions per
+  [Scope Audit](pr-closeout-exceptions.md#scope-audit) (unchanged criteria/visuals; update
   Board/Sweeper). Backend/build expansion needs full gate and isolated resources; recheck collisions on out-of-scope
   root causes if no product ruling is needed.
 - Resolve UI/reuse/review disputes against repo docs. Use `Lightweight Check` for qualifying tweaks,
@@ -31,41 +29,38 @@ Tower handles Train closeout, release and worktree cleanup here. Follow
   `WARN=` budgets, any route `< 8/10`, rejections/overrules, or `partial` criteria, read the Train thread via
   [Readback Lookup](roles/coder-closeout.md#readback-lookup); queue `[Report Request]` and hold release if no exact
   match exists.
-- **Code Train compliance.** Verify [Scope Audit](pr-closeout-exceptions.md#scope-audit), gates, head SHA, Evidence
-  and sanitization. Run [outbound history scan](outbound.md#source-and-history-outbound-scan) for `<base> <head>`
-  (exit 0). On Lightweight Checks with non-green remote CI, run the final gate once; on visible changes, verify
-  montages and after-images.
-- **Code Train PR budget.** Before reviews, rerun
-  `"<skill-dir>/scripts/check-pr-budget.sh" --repo <repo> --mode enforce <base> <head>` (`--allow-tests` only if
-  Brief-authorized), log the audit line on the In-Flight Board, and proceed on exit 0 `VERDICT=PASS`; else follow
-  [PR Budget](pr-budget.md).
-- **Code Train review.** `standard-dual` requires two eligible distinct-family reviews. Explicit `degraded-single`
-  allows one. Zero open in-scope blockers may remain after any recorded
-  [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule). Allow only verified Excessive Defense
-  deletions, [clean sync-only rebases](pr-ops-branches-recovery.md#base-divergence-and-rebase) or qualifying
-  Lightweight Check edits after review. `R2-closeout` covers the approved fix SHA. Require ≥7/10 per route at its
-  final score, recomputed after any overrule.
-- **Ticket link.** Check PRs whose Brief has `Ticket:` or `Tickets:` (Integration Branch closeout, Sweeper and
-  ticketless takeovers exempt). Link each member Ticket individually with `link_issue`. Run against the current Brief,
-  never the Train's report (`pull_request_read` omits `closingIssuesReferences`):
+- **Every PR.** Using Tower's own [scope](pr-closeout-exceptions.md#scope-audit), fetched base and live head, run
 
   ```sh
-  gh pr view <URL> --json baseRefName,body,closingIssuesReferences -q '[.body | splits("\r?\n")] as $l |
-    [.baseRefName, ($l | map(select(test("^(Closes|Refs) #[0-9]+$"))) | sort_by(capture("#(?<n>[0-9]+)").n | tonumber)),
-    ($l | map(select(test("(?i)\\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\\b:?\\s+(\\S*#|https?://\\S+/issues/)[0-9]+\\b"))) | length),
-    ([.closingIssuesReferences[].number] | sort)] | tojson'
+  "<skill-dir>/scripts/check-closeout.py" --repo <repo> --pr <URL> --base-name <branch> --reviewed-sha <SHA> --allow <path> --exclude <path-or-none> [flags] <base> <head>
   ```
 
-  Use sorted unique Ticket numbers `N` from `Ticket:` (1) or `Tickets:` (2) and PR Base `<base>`. Default branch needs
-  exact set match `["<base>",["Closes #<n1>",...],|N|,N]`; Integration Branch needs `["<base>",["Refs #<n1>",...],0,`
-  (zero closing keywords). Block mismatches and return to the Train; rule unauthorized multi-Ticket PRs under
-  [Adjudication](#adjudication).
-- **Read-only Train.** Archive once it answers all listed questions.
-- **Sweeper.** If no deletions, verify a clean worktree before archiving. For a PR, verify actual base and head,
-  require zero additions per `git diff --numstat <actual-base>..<head-sha>` row, refresh exclusions, recompute
-  [Retention Cascade](roles/sweeper-scan.md#retention-cascade) and verify the diff stays within it. Verify the full
-  gate, initial and actual-base reviews (`Sweeper Verifier` per [Routing Rules](routing.md)) and
-  [Outbound Sanitization](outbound.md). Record in Project Ledger, check remote state and present for user release.
+  Repeat paths individually. Log scope, enforced [PR Budget](pr-budget.md) and [history scan](outbound.md) on Board.
+  Require exit 0 and adjudicate warnings. Use `--budget-ruling VERDICT MERGE_BASE HEAD` only for recorded
+  PR Budget exceptions. Offline `--skip-gh` never releases. A unique merge-base does not clear file overlap,
+  shared contracts, branch protection or `DIRTY`
+  ([base checks](pr-ops.md#2-base-and-integration-branches)). Rerun on endpoint changes.
+- **Tickets.** From Brief `Ticket:` or `Tickets:`, pass `--ticket N` per member (two with `--co-dispatch`).
+  Link each member Ticket individually with `link_issue`. Use `--integration-child` for Refs, `--integration-closeout`
+  for all retained child Tickets, or omit Tickets only for `--deletion-only` or ticketless takeover (`--ticketless`).
+  Return [link](pr-ops.md#ticket-links) mismatches to the Train. Use only authorized flags.
+- **Review.** Require the exact reviewed head. For verified exceptions only, append every
+  `--post-review KIND FROM TO EVIDENCE` in order from the original reviewed SHA to head. Check the entire
+  [delta chain](roles/coder-closeout.md#readback-lookup) and each ruling. Cite verified Excessive Defense deletion
+  (`defense`), [Lightweight Check](roles/coder-lightweight-check.md) with cumulative anchor checks (`lightweight`),
+  or approved recheck (`r2-closeout`). For [clean rebase](pr-ops-branches-recovery.md#base-divergence-and-rebase)
+  use `sync` with `OLD_BASE..NEW_BASE` as evidence. Use full SHAs.
+- **Code Train.** Verify gates, Evidence, sanitization and any montages/after-images. On Lightweight Checks with
+  non-green remote CI, run the final gate once. Require two eligible distinct-family routes for `standard-dual`,
+  one for explicit `degraded-single`, each ≥7/10 after overrules.
+  Zero open in-scope blockers may remain after any recorded
+  [Split-Ticket Overrule](pr-closeout-exceptions.md#split-ticket-overrule).
+- **Read-only Train.** Archive after all questions are answered.
+- **Sweeper.** If no deletions, verify clean and archive. Else require independent initial verification,
+  [actual-base self-check](roles/sweeper-execute.md) and full gate. Refresh exclusions,
+  recompute [Retention Cascade](roles/sweeper-scan.md#retention-cascade) and verify the diff stays within it
+  at `--reviewed-sha`. Pass `--deletion-only --sweep-base <actual-base-SHA>`. Record in Project
+  Ledger, check remote state and present for user release.
 - **Runner Train.** Verify `Executed SHA` (or pinned digest) matches `Code Ref`, durable `Artifact Storage` exists
   outside checkout, no code edits/PR occurred, and `Resource Release` passes before releasing `Resource Lock`,
   archiving and cleanup. On `Resource Release: FAILED (FROZEN_DIRTY)`, keep the lock held and Train visible (do not
@@ -73,20 +68,24 @@ Tower handles Train closeout, release and worktree cleanup here. Follow
 
 ## Release
 
-- Require explicit user release for Visual Track and visible-change Code Trains — except qualifying
+- Require explicit user release for Visual Track and visible changes except qualifying
   [Partial Visual Tickets](pr-ops-branches-recovery.md#partial-visual-tickets) on an Integration Branch under
-  `standard-dual` — plus Sweepers, taken-over PRs and Integration Branch closeouts (after
-  [Seam Review](pr-ops-branches-recovery.md#integration-branches) and closeout checks pass). Present montages for
-  human visual review. `PR-only Brake`, `Stopped` or halting alerts also need human release, e.g. `Release #<PR>@<sha>`.
-  Sweeper selection authorizes PR creation only. User release pins head SHA; reverify and re-present if it moves.
-- During `Continuous Advance`, Tower may directly merge other dispatched Code Train PRs — incl. qualifying Partial
-  Visual Tickets — after Closeout Checks and sections 2–3 of [PR Operations](pr-ops.md) pass. Only Tower merges.
+  `standard-dual`, also for Sweepers, taken-over PRs and Integration Branch closeouts after
+  [Seam Review](pr-ops-branches-recovery.md#integration-branches) and checks. Present montages for human review.
+  `PR-only Brake`, `Stopped` or halting alerts also require user release.
+  Sweeper selection only authorizes PR creation. Reverify and re-present on head change (release pins SHA).
+- Only Tower merges. In `Continuous Advance`, Tower may merge other dispatched Code Train PRs (incl. qualifying Partial
+  Visual Tickets) after Closeout Checks and [PR Operations](pr-ops.md) §§2–3 pass.
   Recheck base and head first; merge with the repo's agreed merge method via `pull_request_merge` (`repository`,
   `number`, `expectedHeadSha`, `method`) with `auto` and `stack` explicitly disabled; use
   `gh pr merge <URL> --match-head-commit <sha>` only when a merge queue requires it.
 - Read PR state and head via `pull_request_read` and verify branch ownership via GitHub
   (`isCrossRepository: false` or REST `head.repo.full_name == base.repo.full_name`) before deleting the remote branch.
-  After merge, read each Ticket with `read_issue` per [Issue Reads](dispatch-reference.md#ticket-selection-branches).
+  On GitHub-confirmed merge, before archive, run `handover-state.py record-merged` with
+  [scope and generation](handover.md#2-outgoing-tower), `--pr-url`, `--head-sha`, `--train-thread-id`, `--merged-at`
+  (GitHub UTC) and `--ticket` per Ticket (skip ticketless). Keep separate `#N` or cross-repo `owner/repo#N` in
+  `Merged Batch Tickets` even on Integration Branches. On failure log inputs and retry only indexing, never merge.
+  Read each Ticket with `read_issue` per [Issue Reads](dispatch-reference.md#ticket-selection-branches).
   Report any whose `state.category` differs from `closed` on default or `open` on an Integration Branch.
   Archive and clean up at the merged head. Watch open PRs and report failures/head changes
   ([Rate Limits](pr-ops-branches-recovery.md#rate-limits-and-disconnects)). On a visual Co-dispatch PR, if the user

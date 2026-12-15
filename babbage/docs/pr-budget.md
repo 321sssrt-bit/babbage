@@ -6,13 +6,14 @@ and [Closeout Checks](pr-closeout.md#closeout-checks). Code quality drives `qual
 [Reviewer Scoring](roles/reviewer.md#scoring-110), while the budget script sets `SCORE_CAP` (`10/10` on normal
 `VERDICT=PASS` with `code_budget <= 500` in the test pass zone; Ticket drafting targets `≤ 350` handwritten lines)
 and the exit code that decides whether work proceeds. Tower's pre-dispatch decision to launch a single-outcome
-Ticket estimated at `351–1000` lines never overrides [check-pr-budget.sh](../scripts/check-pr-budget.sh)'s
+Ticket estimated at `351–1000` lines never overrides [check-pr-budget.py](../scripts/check-pr-budget.py)'s
 independent evaluation of the actual diff (code, tests, assets and deletions).
 
 ## Shared Review Trial
 
 Before dispatching reviews, the Coder runs one trial per distinct input and gives every route the same internal
-record. Use `"<skill-dir>/scripts/check-pr-budget.sh" --repo <repo> --mode trial <base> <head>` with the flags below.
+record. On Windows, prefix all budget commands with `python` (3.12+). For trial, run
+`"<skill-dir>/scripts/check-pr-budget.py" --repo <repo> --mode trial <base> <head>` with the flags below.
 Record the repository, full base, head and unique merge-base SHAs, mode and flags, script version, effective rules,
 exit status and complete output line (`VERDICT`, `SCORE_CAP`, any `WARN` and counts).
 
@@ -24,6 +25,30 @@ own `--mode enforce` checks under [Coder step 3](roles/coder.md#3-pr-budget-and-
 [Closeout Checks](pr-closeout.md#closeout-checks).
 
 ## Verdicts and Flags
+
+Use the same Brief flags for trial and enforcement. Trial reports the same verdict and caps but exits 0 on a
+valid diff. Exit codes below apply to enforcement. Execution errors apply in both modes.
+
+- **Counting.** `non_lock` counts raw additions and deletions outside lockfiles. `code_budget` takes the larger
+  of `code_add` and `code_del`. Tests, assets and snapshots each sum both sides. In each category, count only
+  additions when deletions are positive and at least four times additions, with at most 250 code, 120 test,
+  50 asset or 50 snapshot additions respectively. `hw_b` combines effective code and tests. `eff_non_lock` adds
+  effective assets and snapshots. Both totals are limited to 1000 by default. Only declarative excess with
+  `hw_b <= 350` can enter the necessity check below.
+- **Delivery flags (mutually exclusive).** Pass `--co-dispatch` for every joint PR. It enforces the 1000-line
+  De-bundle limit even on declarative batches. Pass `--allow-migration` only for a single Ticket with
+  [`Migration Authorization: allowed`](ticket-template.md#code-train). Neither an Integration Branch base alone
+  nor an estimate grants authorization. Reserve `--integration-closeout` for the final batch PR.
+- **`WARN_MIGRATION_SIZE` (exit 0, cap 8/10).** Migration keeps the normal size tiers through 1000 and extends
+  the split-loss review below to 1001–1500 effective code lines. Reviewers and Tower decide whether splitting
+  is lossless. Authorization alone never settles that question. Both aggregate limits rise to 2000. Code above
+  1500 or excess aggregate outside the necessity case triggers `OVER_1000_MUST_SPLIT`. A hard test or uncertain
+  Rust verdict retains priority and its stricter cap, with `WARN=WARN_MIGRATION_SIZE` for the migration tier.
+- **Test additions.** Without `--allow-tests`, check the hard tier first. Block above 350 additions or when
+  `test_add > 150` and `test_add > 3 * code_add`. Warn above 200 additions or when `test_add > 80` and
+  `test_add > 2 * code_add`. Migration raises only the absolute thresholds to 500 hard and 300 soft.
+  Ratios still apply at zero code additions. `--allow-tests` skips these tiers but retains a 1000-line
+  effective test ceiling and the aggregate limits.
 
 - **`WARN_500_SPLIT_CHECK` (exits zero, `SCORE_CAP <= 8/10`).** Soft size-warning tier for `501–1000` handwritten
   code lines (`code_budget`). Check the cost of splitting the work; the Code Train records its split-cost rationale
@@ -44,9 +69,8 @@ own `--mode enforce` checks under [Coder step 3](roles/coder.md#3-pr-budget-and-
   of interrupting the user.
 - **`WARN_TEST_QUOTA` (exits zero, `SCORE_CAP <= 8/10`).** Soft test-quota tier between pass and `TEST_BLOAT_CHECK`,
   emitted in the independent `WARN=WARN_TEST_QUOTA` field while preserving `VERDICT=PASS` (or any higher-priority
-  `VERDICT`), never masking `OVER_1000_*`, `RUST_CFG_PARSE_CHECK`, `WARN_500_SPLIT_CHECK` or a stricter `SCORE_CAP`
-  (when co-occurring with `WARN_500_SPLIT_CHECK`, both `VERDICT=WARN_500_SPLIT_CHECK` and `WARN=WARN_TEST_QUOTA`
-  appear with `SCORE_CAP=8/10` and both reason clauses). The Code Train records its rationale in the
+  `VERDICT`) and any stricter cap. Both size warnings retain the quota signal and both reasons when applicable.
+  The Code Train records its rationale in the
   [Closeout Report](roles/coder-closeout.md#closeout-report), and the Reviewer verifies the added tests under
   [Reviewer Scoring](roles/reviewer.md#scoring-110). Tower records the audit line on the In-Flight Board and may
   release once the rationale, passing review scores and any higher-priority checks clear.

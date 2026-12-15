@@ -26,12 +26,16 @@ AI 项目做久了以后，我发现限制我的并不是本身的知识和决�
 ## 快速开始
 
 **前置条件**：[T3 Code](https://github.com/pingdotgg/t3code)（至少配置 2 个不同基座族的模型，
-标准异构双审建议 3 个）、已登录的 GitHub CLI（`gh`）和 Git。
+标准异构双审建议 3 个）、已登录的 GitHub CLI（`gh`）、Git 和 Python 3.12 或更高版本。
+Windows 可直接用 Python 运行检查器。下方安装脚本依赖 Bash 和 POSIX 符号链接，原生 Windows 安装暂不支持。
 
 ```bash
 git clone https://github.com/321sssrt-bit/babbage.git ~/.agents/babbage
 ~/.agents/babbage/scripts/install.sh
 ```
+
+调用任一技能前，调用方须确认能读取对应的 SKILL.md。入口缺失或不可读时立即停步并报告，
+禁止绕过 Babbage 规程修改项目或合入 PR。
 
 在 T3 Code 里打开你的目标仓库，四步就能用起来：
 
@@ -72,6 +76,9 @@ git clone https://github.com/321sssrt-bit/babbage.git ~/.agents/babbage
 - **小切片、少粘连，同时留出合理弹性**：每张 Ticket 只干一件事，起草以 ≤350 手写行为目标，再由独立 PR
   预算脚本把关。遇到确实拆不开的 `501–1000` 行高质改动，或同轨核心文件重叠的最多 2 票**受控合车**
   （Co-dispatch），双审过关后可由 Tower 裁量放行；任一成员失格或超千行则**静默解编**（De-bundle）退回单票重审。
+  [Python 预算检查器](babbage/docs/pr-budget.md)对代码改写按增删较大值计重，保留大删减豁免。
+  明确授权的单票迁移可在 `1001–1500` 行进入拆分评审，合计上限 2000 行。测试绝对提醒线和硬线上调至
+  300 和 500 行（常规为 200 和 350 行），比例限制不变。
 - **取长补短、互相把关**：把写码、审稿、看图、跑门禁、清扫和调研分给各自最擅长的模型，用跨基座族双审治好“自己审自己”。
 - **内部全英文，跟你聊用你的语言**：规程、任务单、子代理提示和双审报告统一走英文（支持可选 `outputSchema` 结构化收口），
   避免跨模型来回翻译走样；面向你自动说你的语言，发去 GitHub 的 Issue 和 PR 随目标仓库语言。

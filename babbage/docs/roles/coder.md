@@ -1,11 +1,11 @@
 # Coder Role
 
-Read [Common Discipline](common-discipline.md) first (stage-gate other docs per Boundary 2). Deliver a formal PR from
-your worktree (follow Track order/authorized visual workflow).
+Read [Common Discipline](common-discipline.md) first. Deliver a formal PR from your worktree in Track order,
+following the authorized visual workflow.
 
-- **Stage docs (on entry):** [Outbound Check](../outbound.md) before commit, push (incl. Lightweight Check), PR
-  write/comment; [PR Operations](../pr-ops.md) at Step 4 (PR writes/comments/rate limits/rebases).
-- **Brief branches (if present):** `Investigation Scope` → [Debug First](coder-debug-first.md); `[Lightweight Check]`
+- [Outbound Check](../outbound.md) before commit, push (incl. Lightweight Check), PR write/comment;
+  [PR Operations](../pr-ops.md) at Step 4.
+- `Investigation Scope` → [Debug First](coder-debug-first.md); `[Lightweight Check]`
   + `Reviewed Anchor SHA` → [Same-PR Check](coder-lightweight-check.md); `Tickets:` with `- Joint Delivery:` →
   [Co-dispatch](coder-exceptions.md#joint-co-dispatch-execution).
 
@@ -13,7 +13,7 @@ your worktree (follow Track order/authorized visual workflow).
 
 1. **File scope.** Edit only allowed files; stop/report unlisted paths, unauthorized visible changes, or batch-test
    production defects ([Scope](coder-exceptions.md#scope-expansion-and-visible-changes)).
-2. **Exploration & read budget.** Read each Ticket via `read_issue`
+2. **Read budget.** Read each Ticket via `read_issue`
    ([Issue Reads](../dispatch-reference.md#ticket-selection-branches)), optional
    [`AGENTS.md`/`CONTRIBUTING.md`](../dispatch-reference.md#preflight-edge-cases) and named docs, Brief
    `Required Reads`, allowed files, and adjacent code in the same module. Read `<skill-dir>` docs only when entering
@@ -45,7 +45,8 @@ Work until subagent/Tower must respond. Revert temp/out-of-scope edits by path. 
 
 ### 1. Implement, Verify and Commit
 
-- Read per Boundary 2. Visual: capture missing `Visual Baseline` (else `base SHA`) views per [Viewer](viewer.md)
+- Read per Boundary 2. If `## Environment`, see [Setup](../dispatch-reference.md#worktree-environment-and-direct-gates).
+  Visual: capture missing `Visual Baseline` (else `base SHA`) views per [Viewer](viewer.md)
   (`isolation: "worktree"` if != `HEAD`).
 - Read [Codebase Design](../vendor/codebase-design/REFERENCE.md) only for splits/module boundaries/public APIs;
   target ≤ 350 handwritten lines (or one indivisible outcome); skip incidental refactors.
@@ -71,14 +72,14 @@ Work until subagent/Tower must respond. Revert temp/out-of-scope edits by path. 
 
 ### 3. PR Budget and Final Gate
 
-- At final `HEAD`, run [PR Budget](../pr-budget.md) (stop on nonzero exit; `--allow-tests` only per Brief):
+- Run [PR Budget](../pr-budget.md) with Brief flags like `--allow-migration`. Stop on nonzero.
 
 ```sh
-"<skill-dir>/scripts/check-pr-budget.sh" --repo . --mode enforce "$base_sha" HEAD
+"<skill-dir>/scripts/check-pr-budget.py" --repo . --mode enforce "$base_sha" HEAD
 ```
 
-- Run Final Gate once at final `HEAD` (if long, commit + dispatch [Gate Runner](gate-runner.md),
-  `isolation: "shared"`, `mode: "async"`); apply Boundary 3 on repeat failures/behavior fixes.
+- Run Final Gate once at final `HEAD`. If [`- Direct Final Gate:`](coder-exceptions.md#final-gate), run directly.
+  Else use [Gate Runner](gate-runner.md) for long gates (`isolation: "shared"`, `mode: "async"`). See Boundary 3.
 - Visual: dispatch `Viewer: Visual Review` at final `HEAD` with baseline SHA/paths ([Viewer](viewer.md)).
 
 ### 4. Collect Evidence, Push and Open a PR

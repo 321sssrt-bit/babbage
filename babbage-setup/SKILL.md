@@ -6,8 +6,8 @@ disable-model-invocation: true
 
 # Babbage Setup
 
-Use the user's language for questions, previews and reports. Keep private routing values and absolute machine
-paths out of outbound artifacts. `<skill-dir>` is the sibling directory `../babbage`. Resolve it to an absolute path.
+Use the user's language. Exclude private routes and machine paths from outbound content.
+`<skill-dir>` is the sibling directory `../babbage`. Resolve it to an absolute path.
 
 Local table: `${XDG_CONFIG_HOME:-$HOME/.config}/babbage/routing.md`.
 
@@ -37,8 +37,9 @@ Local table: `${XDG_CONFIG_HOME:-$HOME/.config}/babbage/routing.md`.
    [Custom Track Declarations](../babbage/docs/dispatch-reference.md#custom-track-declarations)
    to explain the required declaration file and its link from the target repo's root docs. Either option can be
    skipped to continue with [routing defaults](../babbage/docs/routing.md#code-slot-lookup).
-   Use the [Routing Guide](../babbage/docs/routing-guide.md) for role profiles, benchmarks and subscriptions.
-   Follow [Account Pool Setup](../babbage/docs/routing-guide.md#account-pool-setup) when multiple accounts qualify.
+   See [Routing Guide](../babbage/docs/routing-guide.md) for role guidance,
+   [Account Pool Setup](../babbage/docs/routing-guide.md#account-pool-setup) for pools and
+   [Light Probe](../babbage/docs/routing-guide.md#light-probe) for on-demand checks.
    Flag unverified benchmarks or private aliases.
 2. Draft the six-column table with built-in roles, existing and requested custom slots, optional `Runner`, review
    mode and open decisions. Localize the preview with exact English slot labels alongside translations. Explain

@@ -93,7 +93,7 @@ window size, which headless browsers may clamp or shrink while the PNG size stil
      device sessions this run opened via `device_close` (leaving pre-existing sessions untouched unless explicitly
      requested).
    - **Other non-web captures.** Render directly with the specified entry points, samples and dimensions.
-3. For a baseline, skip to step 4. For Visual Review, run `<skill-dir>/scripts/stitch-compare.sh` with the
+3. For a baseline, skip to step 4. For Visual Review, run `<skill-dir>/scripts/stitch-compare.py` with the
    baseline on the left and the updated image on the right. For one pair, pass
    `<baseline.png> <updated.png> <comparison.png>`. For matching filenames in two flat directories, pass
    `--dir <baseline-dir> <updated-dir> <comparison-dir>`.

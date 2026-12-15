@@ -29,24 +29,23 @@ before running commands or passing paths.
 
 ## 2. Run Parallel Read-only Scans
 
-Use one shard per module and check all selected categories within it. Dispatch locally with `delegate_task`,
-`isolation: "worktree"`, `mode: "async"` and explicit `target.providerInstanceId`, `target.model` and `target.options`.
-Pass a `title` under [Thread Titles](../babbage/docs/thread-titles.md).
-Start each prompt with `Role instruction: Read <skill-dir>/docs/roles/sweeper-scan.md first.` and a
-`Skill dir: <skill-dir>` line, both expanded. Include the same `base SHA`, the shard, categories and exclusions.
-Require English reports.
+For scans and verification, follow
+[Read-only Shard Concurrency](../babbage/docs/dispatch-reference.md#read-only-shard-concurrency).
+Dispatch locally with `delegate_task`, `isolation: "shared"`, `mode: "async"`, explicit `target.providerInstanceId`,
+`target.model`, `target.options` and a [`title`](../babbage/docs/thread-titles.md).
+Start with `Role instruction: Read <skill-dir>/docs/roles/sweeper-scan.md first.` then `Skill dir: <skill-dir>`,
+both expanded. Pass the same `base SHA`, shard, categories and exclusions. Require English reports.
 
-Prioritize hotspots and keep at most three scans active; refill as results arrive. Deduplicate by
-repository-relative path, deletion range or whole file, and exact text. Resolve overlaps to exact deletion units
-supported by Evidence. List failed or missed shards and obtain their Evidence before verification.
+Scan all selected categories in one shard per module, hotspots first. Deduplicate by repo-relative path,
+range or whole file, and exact text. Resolve overlaps to exact deletion units supported by Evidence.
+List failed or missed shards and obtain their Evidence before verification.
 
 ## 3. Verify, Present, and Recompute the Selected Subset
 
 When scanning or verification yields no candidates, go to step 4 with an empty subset.
 
-1. Use `Sweeper Verifier` to recheck every candidate in both tiers under the scan role's Verification section.
-   Reuse the local async isolated dispatch, English handoff and the same `base SHA`. Pass a `title` under
-   [Thread Titles](../babbage/docs/thread-titles.md).
+1. Use `Sweeper Verifier` to recheck both tiers per the scan role's Verification section.
+   Pass all candidates using step 2's shared dispatch with a [`title`](../babbage/docs/thread-titles.md).
 2. Group verified candidates by category and tier (Certain or Judgment). Present them via `html_preview` then
    `html_render` by `path` per [HTML Card Rendering](../babbage/docs/dispatch-reference.md#html-card-rendering),
    showing IDs, paths, full line ranges (incl. whole files), deleted counts, Evidence and recommendations. Render
@@ -69,9 +68,11 @@ When scanning or verification yields no candidates, go to step 4 with an empty s
   launch and wait.
 - Keep the approved scope reserved during execution. Update the In-Flight Board and exclusions on new
   collisions, queue them with `t3_thread_send` (`mode: "queue"`) and recheck at closeout.
-- Follow Closeout Checks and Release in [Train Closeout](../babbage/docs/pr-closeout.md). If actual-base
-  drift or gate-driven restorations leave an empty subset, close out as "No deletions". For a PR, present the
-  final deletions, reasons for retained items, PR link and current head. Batch selection authorizes PR creation.
-  Wait for explicit human release at that head SHA; reverify and re-present if it changes.
-- Follow Environment Cleanup in the same reference for completed isolated subagents after reading results and
-  archived execution Trains. Settle a standalone cleanup with `t3_thread_organize` (`action: "settle"`).
+- Follow [Train Closeout](../babbage/docs/pr-closeout.md). If nothing remains, report "No deletions".
+  For a PR, require
+  `<skill-dir>/scripts/check-scope.py --repo . --deletion-only --allow <path> <actual-base> <head-sha>`
+  to pass (repeat `--allow` for each approved file). Present final deletions, retention reasons, PR link and head.
+  Batch selection authorizes PR creation. Wait for explicit human release at that SHA; reverify and re-present
+  if it changes.
+- Apply Environment Cleanup to the archived execution Train. Settle standalone runs via
+  `t3_thread_organize` (`action: "settle"`).

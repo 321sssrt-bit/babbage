@@ -4,12 +4,11 @@
 
 - Use English across internal prompts, results, reviews, Review Tally, Rejection List and closeout notices.
   Use the user's language for user-facing replies and the target repository's language for Issues and PR bodies.
-- `<skill-dir>` in role files is the absolute path on the `Skill dir:` line of your prompt or Dispatch Brief.
-  Substitute it before running a command or handing a path on, and copy that line verbatim into any subagent
-  prompt you send. Links resolve relative to the file containing them.
-- On `antigravity`, if a shell command backgrounds into a `task-*` task, stay in the current turn and follow it
-  with `manage_task` (`status`) until you have the exit code and full output, even if the tool says to end the
-  turn (this applies only to `antigravity` `task-*` shell commands, never to `delegate_task` subagents).
+- Expand `<skill-dir>` to the absolute path from your prompt's `Skill dir:` before use. Copy that line verbatim
+  into every subagent prompt. Links resolve relative to their file.
+- On `antigravity`, give synchronous commands ample wait time first. For background `task-*` shell commands only
+  (never `delegate_task` subagents), stay in this turn despite end-turn instructions. Use `manage_task` (`status`)
+  with long waits until you have the exit code and full output. Never poll at short intervals.
 - Clean up only specific paths created by this Train. Use `git clean -f -- <path>` for untracked files.
   Leave directories created outside the worktree with `mktemp -d` to the system. Avoid destructive cleanup that
   triggers interactive approval, including `rm -rf` and `git clean` without a path.

@@ -60,9 +60,11 @@ Base and Authorization:
   - `- Test-infra Ticket: tests allowed` — for a user-designated test-infrastructure Ticket or a user-approved
     Integration Branch [batch integration test Ticket](tickets-reference.md#batch-integration-test-tickets) (keep
     `Allowed Files:` scoped to tests; mutually exclusive with Co-dispatch).
+  - `- Migration Authorization: allowed` — only for a single Ticket explicitly authorized for a large migration
+    or refactor by its Ticket or Integration Branch decision. Omit otherwise. See [PR Budget](pr-budget.md).
   - `- Joint Delivery: #<n1>, #<n2> (authorized batch policy)` — required when and only when `Tickets:` is used for an
     authorized Co-dispatch Code Train; Ticket numbers must match `Tickets:`. Incompatible with `- Investigation Scope:`,
-    `- Test-infra Ticket:` and `- Visual Baseline:`.
+    `- Test-infra Ticket:`, `- Migration Authorization:` and `- Visual Baseline:`.
 - **`## Scope`.** Use these items only (each at most once):
   - `- Allowed Files:` vs `- Investigation Scope: <directory list>` — mutually exclusive; include exactly one. Use
     module/directory-level paths (or specific files) in `- Allowed Files:` as a concurrency collision lock; new files
@@ -89,7 +91,13 @@ Base and Authorization:
     SHA or supplying verified baseline shots at that exact SHA per
     [Partial Visual Tickets](pr-ops-branches-recovery.md#partial-visual-tickets) and [Viewer Role](roles/viewer.md).
     Omit otherwise.
+- **`## Environment` (optional).** Omit when no preparation is needed. Otherwise include one
+  `- Worktree Dependencies: <approved offline source and preparation method>` item, including cleanup per
+  [Worktree Environment and Direct Gates](dispatch-reference.md#worktree-environment-and-direct-gates).
 - **`## Gates` and `## Isolated Resources`.** Include both `- Iteration Check:` and `- Final Gate:` under `## Gates`.
+  By default require `- Gate Runner:` under `## Subagent Models`. Only when the target root docs or Ticket explicitly
+  declare `- Direct Final Gate: local-cache`, `- Direct Final Gate: loopback` or `- Direct Final Gate: docker`, copy
+  that single line under `## Gates` and omit `- Gate Runner:`. The Code Train then runs the same Final Gate directly.
   Under `## Isolated Resources`, list one or more `- ` items for non-overlapping resources, or `- none`.
 - **`## Subagent Models`.** Fill every subagent model with a resolved `providerInstanceId`, `model` and JSON object
   for `options` under [Routing Rules](routing.md#3-table-header-and-dynamic-effort). The Train stops and reports on
@@ -159,8 +167,9 @@ Base and Authorization:
 ```
 
 - Uses [Sweeper Execution](roles/sweeper-execute.md) against the default branch only. Omit `Ticket:`, `Tickets:`,
-  `Objective:`, `PR-only brake:`, `Test-infra Ticket:`, `Joint Delivery:`, `Investigation Scope:`, `Search Scope:`,
-  `Required Reads:`, `Capture Evidence:`, `Visual Baseline:`, `Iteration Check:` and `## Subagent Models`.
+  `Objective:`, `PR-only brake:`, `Test-infra Ticket:`, `Migration Authorization:`, `Joint Delivery:`,
+  `Investigation Scope:`, `Search Scope:`, `Required Reads:`, `Capture Evidence:`, `Visual Baseline:`,
+  `Iteration Check:` and `## Subagent Models`.
 - Under `- Allowed Files:`, list the final approved deletions after user selection, verification and refreshed
   exclusions as indented continuation items (with fenced blocks for original text where needed). Include each
   category, path, block line range, start/end markers, original text, and the independent verifier's actual model ID

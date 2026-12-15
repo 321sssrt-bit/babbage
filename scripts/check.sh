@@ -4,6 +4,9 @@ set -euo pipefail
 SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ROOT="$(git -C "$SCRIPT_ROOT" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$SCRIPT_ROOT")"
 
+export PYTHONDONTWRITEBYTECODE=1
+python3 "$ROOT/scripts/test_runtime.py"
+
 python3 - "$ROOT" <<'PY'
 from __future__ import annotations
 import html
@@ -13,40 +16,17 @@ import os
 import pathlib
 import re
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
 import unicodedata
 import urllib.parse
-import zlib
 
 root = pathlib.Path(sys.argv[1]).resolve()
 console_root = root / "babbage"
 errors = []
-GIT_LOCAL_VARS = frozenset(subprocess.check_output(["git", "rev-parse", "--local-env-vars"], text=True).split())
-GIT_ID = ("-c", "user.email=test@example.com", "-c", "user.name=Test")
-
-def clean_git_env(base: dict[str, str] | None = None, *, drop: tuple[str, ...] = (), extra: dict[str, str] | None = None) -> dict[str, str]:
-    env = {k: v for k, v in (os.environ if base is None else base).items() if k not in GIT_LOCAL_VARS and k not in drop}
-    if extra: env.update(extra)
-    return env
-
-class TmpGit:
-    def __init__(self, path: pathlib.Path, env: dict[str, str]):
-        self.path, self.env = path, env
-        path.mkdir(parents=True, exist_ok=True)
-        self.git("init", "-q")
-    def git(self, *args: str) -> str:
-        return subprocess.check_output(["git", "-C", str(self.path), *GIT_ID, *args], env=self.env, text=True).strip()
-    def commit(self, msg: str, files: dict[str, str | bytes] | tuple = (), rm: tuple[str, ...] = ()) -> str:
-        for r in rm: self.git("rm", "-rf", "-q", r)
-        for rel_p, body in (files.items() if isinstance(files, dict) else files):
-            fp = self.path / rel_p; fp.parent.mkdir(parents=True, exist_ok=True)
-            fp.write_bytes(body) if isinstance(body, bytes) else fp.write_text(body, encoding="utf-8")
-            self.git("add", "-f", rel_p)
-        self.git("commit", "-q", "-m", msg)
-        return self.git("rev-parse", "HEAD")
+sys.path.insert(0, str(root / "scripts"))
+from runtime_fixtures import handover_state, TmpGit, clean_git_env, _code_brief, _M_DUAL, _T_LINK
 
 def run_cmd(cmd, *, stdin: str = "", env: dict[str, str] | None = None, cwd: pathlib.Path | None = None, encoding: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, input=stdin, env=env, cwd=cwd, capture_output=True, text=True, encoding=encoding)
@@ -216,182 +196,9 @@ if exec_ok(install_script, "scripts/install.sh"):
         clean_env = {k: v for k, v in os.environ.items() if k != "BABBAGE_EXTRA_SKILL_DIRS"}; clean_env["HOME"] = str(clean_home)
         chk_proc("scripts/install.sh fresh home", run_cmd(["/bin/bash", str(install_script)], env=clean_env), 0)
 
-stitch_script = console_root / "scripts/stitch-compare.sh"
-if exec_ok(stitch_script, "babbage/scripts/stitch-compare.sh"):
-    def _png(path: pathlib.Path, w: int, h: int, rgba: bytes) -> None:
-        ck = lambda t, p: struct.pack(">I", len(p)) + t + p + struct.pack(">I", zlib.crc32(t + p) & 0xFFFFFFFF)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"\x89PNG\r\n\x1a\n" + ck(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + ck(b"IDAT", zlib.compress(b"".join(b"\x00" + rgba * w for _ in range(h)))) + ck(b"IEND", b""))
-    with tempfile.TemporaryDirectory() as td:
-        tmp = pathlib.Path(td); b_dir, a_dir, o_dir, single_out = tmp / "before", tmp / "after", tmp / "out", tmp / "single.png"
-        _png(b_dir / "sample.png", 40, 30, b"\x11\x22\x33\xff"); _png(a_dir / "sample.png", 40, 36, b"\x44\x55\x66\xff")
-        (a_dir / "new.png").write_bytes((a_dir / "sample.png").read_bytes())
-        if chk_proc("stitch-compare.sh single", run_cmd([str(stitch_script), str(b_dir / "sample.png"), str(a_dir / "sample.png"), str(single_out)]), 0):
-            if not single_out.is_file(): errors.append("stitch-compare.sh single did not produce output file")
-            else:
-                rb = single_out.read_bytes(); sw, sh = struct.unpack(">II", rb[16:24]); pos, idat = 8, bytearray()
-                while pos < len(rb):
-                    ln, ct = struct.unpack(">I4s", rb[pos : pos + 8])
-                    if ct == b"IDAT": idat.extend(rb[pos + 8 : pos + 8 + ln])
-                    pos += 12 + ln
-                scan, stride = zlib.decompress(bytes(idat)), 1 + sw * 4; ry = (sh - 36 + 10) * stride
-                if sw <= 80 or sh <= 36 or scan[ry + 1 : ry + 5] != b"\x11\x22\x33\xff" or scan[ry + stride - 4 : ry + stride] != b"\x44\x55\x66\xff":
-                    errors.append("stitch-compare.sh single pixel layout mismatch")
-        if run_cmd([str(stitch_script), str(b_dir / "sample.png"), str(a_dir / "sample.png"), str(a_dir / "sample.png")]).returncode == 0:
-            errors.append("stitch-compare.sh must reject output colliding with input")
-        if run_cmd([str(stitch_script), "--dir", str(tmp / "missing"), str(a_dir), str(o_dir)]).returncode == 0:
-            errors.append("stitch-compare.sh --dir must fail when before_dir is missing")
-        chk_proc("stitch-compare.sh --dir", run_cmd([str(stitch_script), "--dir", str(b_dir), str(a_dir), str(o_dir)]), 0, ("STITCHED sample.png", "ONLY_AFTER new.png"), stream="out")
-        if not (o_dir / "sample.png").is_file(): errors.append("stitch-compare.sh --dir missing sample.png")
-        spec_dirs = [tmp / f"spec-{s}" for s in ("before", "after", "out")]
-        spec_sizes = {"desktop": ((1920, 1080), (3864, 1140)), "mobile": ((1206, 2622), (2427, 2690))}
-        for name, ((w, h), _) in spec_sizes.items():
-            for d in spec_dirs[:2]: _png(d / f"{name}.png", w, h, b"\x11\x22\x33\xff")
-        p_spec = run_cmd([str(stitch_script), "--dir", *map(str, spec_dirs)])
-        for name, (_, size) in spec_sizes.items():
-            so = spec_dirs[2] / f"{name}.png"
-            got = struct.unpack(">II", so.read_bytes()[16:24]) if so.is_file() and so.stat().st_size else None
-            if p_spec.returncode != 0 or got != size: errors.append(f"stitch-compare.sh {name} default spec montage: expected {size}, got {got} {p_spec.stderr.strip()}")
-
-budget_script = console_root / "scripts/check-pr-budget.sh"
-if exec_ok(budget_script, "babbage/scripts/check-pr-budget.sh"):
-    with tempfile.TemporaryDirectory() as td:
-        sandbox_env = clean_git_env()
-        bg = TmpGit(pathlib.Path(td) / "repo", sandbox_env)
-        repo_td, _git, _write_commit = bg.path, bg.git, bg.commit
-        def _expect_budget(label: str, base_r: str, head_r: str, exp_rc: int, tokens: tuple[str, ...], flags: tuple[str, ...] = ("--mode", "enforce"), forbid: tuple[str, ...] = (), endswith: str = "") -> None:
-            r = run_cmd([str(budget_script), "--repo", str(repo_td), *flags, base_r, head_r], env=sandbox_env)
-            if r.returncode != exp_rc or any(t not in r.stdout for t in tokens) or any(f in (r.stdout + r.stderr) for f in forbid) or (endswith and not r.stdout.rstrip().endswith(endswith)) or (exp_rc == 65 and not r.stderr.strip()):
-                errors.append(f"check-pr-budget.sh {label} failed (rc={r.returncode}): {r.stdout} {r.stderr}")
-        base_sha = _write_commit("base", {"src/app.ts": "export const x = 1;\n"})
-
-        # 1. Concise contract + giant lockfile -> PASS
-        _write_commit("c1", {"src/app.ts": "export const x = 2;\nexport const y = 3;\n", "tests/contract.test.ts": "assert(x === 2);\n" * 10, "pnpm-lock.yaml": "lock: true\n" * 1500})
-        _expect_budget("c1-pass", base_sha, "HEAD", 0, ("VERDICT=PASS ",))
-
-        # 2. Rust lexical #[cfg(test)] (comment/string/const) + UTF-8 path + rename + nested #![cfg(test)] union + interHunkContext=6
-        c2_sha = _write_commit("c2", {
-            "tests/中文用例.test.ts": "assert(1 === 1);\n" * 15,
-            "src/lib.rs": "// #[cfg(test)] comment\npub fn prod_fn() -> &'static str { \"}\" }\n#[cfg(test)]\nconst SEED: i32 = 7;\npub fn prod2() -> i32 { 42 }\n#[cfg(test)]\nfn helper() {\n    let _s = \"}\";\n" + ("    assert_eq!(2, 2);\n" * 138) + "}\n",
-        })
-        _expect_budget("c2-trial", base_sha, "HEAD", 0, ("VERDICT=TEST_BLOAT_CHECK ", " inline_test_add=144 ", " test_add=169 "), ("--mode", "trial"))
-        _expect_budget("c2-enforce", base_sha, "HEAD", 2, ("VERDICT=TEST_BLOAT_CHECK ",))
-        _git("mv", "src/lib.rs", "src/renamed_lib.rs")
-        _write_commit("c2b-rename", {"src/renamed_lib.rs": (repo_td / "src/renamed_lib.rs").read_text(encoding="utf-8") + "pub fn extra() -> i32 { 1 }\n"})
-        _expect_budget("c2b-rename", c2_sha, "HEAD", 0, ("VERDICT=PASS ", " code_add=1 ", " inline_test_add=0 "))
-        c2c_sha = _write_commit("c2c-inner", {
-            "src/inline_inner.rs": ("pub fn p() -> i32 { 1 }\n" * 121) + "mod tests {\n    #![cfg(test)]\n    #[cfg(test)]\n    mod fixture {\n" + ("        pub const K: i32 = 1;\n" * 60) + "    }\n    #[test]\n    fn ok() { assert_eq!(fixture::K, 1); }\n}\n",
-        }, rm=("tests", "src/renamed_lib.rs"))
-        _expect_budget("c2c-union", c2_sha, "HEAD", 0, ("VERDICT=PASS ", " code_add=121 ", " inline_test_add=68 "))
-        _git("config", "diff.interHunkContext", "6")
-        _write_commit("c2d-ih", {"src/inline_inner.rs": ("pub fn p() -> i32 { 1 }\n" * 120) + "pub fn p2() -> i32 { 2 }\nmod tests {\n    #![cfg(test)]\n" + ("    #[test] fn t() { assert_eq!(1, 1); }\n" * 60) + "}\n"})
-        _expect_budget("c2d-interhunk", c2c_sha, "HEAD", 0, ("VERDICT=PASS ", " code_add=1 ", " test_add=60 "))
-        _git("config", "--unset", "diff.interHunkContext")
-
-        # 3. Declarative presets + LICENSE-GPL-3.0.txt necessity check vs 4. src/license.ts + >1000 test ceiling + -1001/+1 test deletion
-        _write_commit("c3", {"presets/items.json": '{"k":1}\n' * 500, "LICENSE-GPL-3.0.txt": "GNU GPL v3\n" * 650}, rm=("src/inline_inner.rs",))
-        _expect_budget("c3-nec-warn", base_sha, "HEAD", 1, ("VERDICT=OVER_1000_NECESSITY_CHECK ",))
-        _expect_budget("c3-nec-ok", base_sha, "HEAD", 0, ("VERDICT=PASS_NECESSARY_1000 SCORE_CAP=8/10 ", " asset_data=1150 "), ("--mode", "enforce", "--confirm-necessary"))
-        c4_sha = _write_commit("c4", {"src/license.ts": "export const c = true;\n" * 650, "data.csv": "a,b\n" * 400}, rm=("presets", "LICENSE-GPL-3.0.txt"))
-        _expect_budget("c4-license-ts", base_sha, "HEAD", 2, ("VERDICT=OVER_1000_MUST_SPLIT ", " code_add=652 ", " asset_data=400 "), ("--mode", "enforce", "--confirm-necessary"))
-        c4b_sha = _write_commit("c4b-giant-test", {"tests/giant_suite.py": "def test_x(): assert True\n" * 1001})
-        _expect_budget("c4b-giant-test", c4_sha, "HEAD", 2, ("VERDICT=OVER_1000_MUST_SPLIT ",), ("--mode", "enforce", "--allow-tests", "--confirm-necessary"))
-        _write_commit("c4c-trim-test", {"tests/giant_suite.py": "def test_keep(): assert True\n"})
-        _expect_budget("c4c-trim-test", c4b_sha, "HEAD", 0, ("VERDICT=PASS ",))
-
-        # 5. Pure code/snap deletion -> PASS; isolated +500/-501 mixed rewrite -> MUST_SPLIT; --integration-closeout -> PASS
-        seed_sha = _write_commit("c5-seed", {"src/legacy.ts": "export const dead = 0;\n" * 1300, "src/rewrite.ts": "let a = 1;\n" * 600, "__snapshots__/old.snap": "snap\n" * 1050})
-        del_sha = _write_commit("c5-del", {}, rm=("src/legacy.ts", "__snapshots__/old.snap"))
-        _expect_budget("c5-pure-del", seed_sha, del_sha, 0, ("VERDICT=PASS ",))
-        _write_commit("c5-rw", {"src/rewrite.ts": ("let b = 2;\n" * 500) + ("let a = 1;\n" * 99)})
-        _expect_budget("c5-mixed-rw", del_sha, "HEAD", 2, ("VERDICT=OVER_1000_MUST_SPLIT ", " code_add=500 code_del=501 "))
-        _expect_budget("c5-closeout", del_sha, "HEAD", 0, ("VERDICT=PASS_INTEGRATION_CLOSEOUT ",), ("--mode", "enforce", "--integration-closeout"))
-        _expect_budget("cli-no-abbrev", del_sha, "HEAD", 64, (), ("--integration",))
-
-        # 6. 16 code files / 260 lines -> PASS with code_files kept as audit; 500 -> PASS (10/10); 501..1000 -> WARN_500_SPLIT_CHECK (8/10)
-        wide_base = _git("rev-parse", "HEAD")
-        _write_commit("c6-wide", {f"src/wide/m{i:02}.ts": "export const w = 1;\n" * (20 if i == 0 else 16) for i in range(16)})
-        _expect_budget("c6-wide-pass", wide_base, "HEAD", 0, ("VERDICT=PASS ", "SCORE_CAP=10/10 ", " code_add=260 ", " code_files=16 "))
-        _write_commit("c6-500", {"src/wide/big.ts": "export const b = 1;\n" * 240})
-        _expect_budget("c6-at-500", wide_base, "HEAD", 0, ("VERDICT=PASS ", "SCORE_CAP=10/10 ", " code_add=500 "), forbid=("WARN=",))
-        _write_commit("c6-big", {"src/wide/big.ts": "export const b = 1;\n" * 241})
-        _expect_budget("c6-over-500", wide_base, "HEAD", 0, ("VERDICT=WARN_500_SPLIT_CHECK SCORE_CAP=8/10 ", " code_add=501 ", "exceeds 500-line budget; run split-loss check (cap <=8/10)"), forbid=("WARN=", "6/10"),)
-
-        # 7. Diverged base advance (>1000 lines on base, 1 line on Train -> PASS counting 1 line) + invalid/no/multi merge-base exit 65
-        mb_sha = _write_commit("c7-mb", {"src/div.ts": "export const a = 1;\n", "src/div.rs": "pub fn f() -> i32 { 1 }\n#[cfg(test)]\nmod t { #[test] fn ok() {} }\n"})
-        mb_short = _git("rev-parse", "--short", mb_sha)
-        _git("checkout", "-q", "-b", "div-base", mb_sha)
-        _write_commit("c7-base-adv", {
-            "src/base_only.ts": "export const b = 1;\n" * 1050,
-            "src/div.rs": "pub fn f() -> i32 { 1 }\n#[cfg(test)]\nmod t {\n" + ("    #[test] fn extra() {}\n" * 150) + "}\n",
-        })
-        _git("checkout", "-q", "-b", "div-train", mb_sha)
-        _write_commit("c7-train-ts", {"src/div.ts": "export const a = 1;\nexport const c = 2;\n"})
-        _expect_budget("c7-diverged-pass", "div-base", "div-train", 0, ("VERDICT=PASS ", " non_lock=1 ", " code_add=1 ", " code_del=0 "), endswith=f" merge_base={mb_short}")
-        _expect_budget("c7-diverged-closeout", "div-base", "div-train", 0, ("VERDICT=PASS_INTEGRATION_CLOSEOUT ", " non_lock=1 "), ("--mode", "enforce", "--integration-closeout"), endswith=f" merge_base={mb_short}")
-        _write_commit("c7-train-rs", {"src/div.rs": "pub fn f() -> i32 { 1 }\npub fn g() -> i32 { 2 }\n#[cfg(test)]\nmod t { #[test] fn ok() {} }\n"})
-        _expect_budget("c7-diverged-rs", "div-base", "div-train", 0, ("VERDICT=PASS ", " code_add=2 ", " test_add=0 "), endswith=f" merge_base={mb_short}")
-
-        _expect_budget("c7-invalid-ref", "no-such-ref", "div-train", 65, (), forbid=("VERDICT",))
-        _git("checkout", "-q", "--orphan", "orphan-br")
-        _git("rm", "-rf", "-q", ".")
-        _write_commit("c7-orphan", {"orphan.txt": "alone\n"})
-        _expect_budget("c7-no-mb", "div-base", "orphan-br", 65, (), forbid=("VERDICT",))
-
-        _git("checkout", "-q", "-b", "cc-a", mb_sha)
-        cc_a1 = _write_commit("c7-cc-a1", {"cc_a.txt": "a\n"})
-        _git("checkout", "-q", "-b", "cc-b", mb_sha)
-        cc_b1 = _write_commit("c7-cc-b1", {"cc_b.txt": "b\n"})
-        _git("checkout", "-q", "cc-a")
-        _git("merge", "--no-ff", "-q", "-m", "merge b1", cc_b1)
-        _git("checkout", "-q", "cc-b")
-        _git("merge", "--no-ff", "-q", "-m", "merge a1", cc_a1)
-        _expect_budget("c7-multi-mb", "cc-a", "cc-b", 65, (), forbid=("VERDICT",))
-        cc_a1_short = _git("rev-parse", "--short", cc_a1)
-        _expect_budget("c7-explicit-base", cc_a1, "cc-b", 0, ("VERDICT=PASS ",), endswith=f" merge_base={cc_a1_short}")
-
-        # 8. Three-tier test quota boundaries (60/61, 120/121, 240/241, zero prod code) + non-masking with higher verdicts
-        _git("checkout", "-q", "-b", "quota-base", mb_sha)
-        q_base = _git("rev-parse", "HEAD")
-        def _quota_commit(label: str, code_n: int, test_n: int, extra: dict[str, str] | None = None) -> str:
-            _git("checkout", "-q", "--detach", q_base)
-            files = dict(extra or {})
-            if code_n:
-                files["src/q.ts"] = "".join(f"export const c{i} = {i};\n" for i in range(code_n))
-            if test_n:
-                files["tests/q.test.ts"] = "".join(f"assert({i} === {i});\n" for i in range(test_n))
-            return _write_commit(f"q-{label}", files)
-
-        # Zero prod code: 60 pass, 61 & 120 soft warn, 121 hard block
-        _expect_budget("c8-zero-60", q_base, _quota_commit("zero-60", 0, 60), 0, ("VERDICT=PASS ", "SCORE_CAP=10/10 ", " code_add=0 ", " test_add=60 "), forbid=("WARN=",))
-        _expect_budget("c8-zero-61", q_base, _quota_commit("zero-61", 0, 61), 0, ("VERDICT=PASS ", "SCORE_CAP=8/10 ", " WARN=WARN_TEST_QUOTA ", " code_add=0 ", " test_add=61 "))
-        _expect_budget("c8-zero-120", q_base, _quota_commit("zero-120", 0, 120), 0, ("VERDICT=PASS ", "SCORE_CAP=8/10 ", " WARN=WARN_TEST_QUOTA ", " code_add=0 ", " test_add=120 "))
-        _expect_budget("c8-zero-121", q_base, _quota_commit("zero-121", 0, 121), 2, ("VERDICT=TEST_BLOAT_CHECK ", "SCORE_CAP=5/10 ", " code_add=0 ", " test_add=121 "), forbid=("WARN=",))
-        # Ratio & 60/61, 120/121, 240/241 boundaries + --allow-tests exemption
-        _expect_budget("c8-31c-61t-pass", q_base, _quota_commit("31c-61t", 31, 61), 0, ("VERDICT=PASS ", "SCORE_CAP=10/10 ", " code_add=31 ", " test_add=61 "), forbid=("WARN=",))
-        _expect_budget("c8-30c-61t-warn", q_base, _quota_commit("30c-61t", 30, 61), 0, ("VERDICT=PASS ", "SCORE_CAP=8/10 ", " WARN=WARN_TEST_QUOTA ", " code_add=30 ", " test_add=61 "))
-        _expect_budget("c8-60c-120t-pass", q_base, _quota_commit("60c-120t", 60, 120), 0, ("VERDICT=PASS ", "SCORE_CAP=10/10 ", " code_add=60 ", " test_add=120 "), forbid=("WARN=",))
-        _expect_budget("c8-60c-121t-warn", q_base, _quota_commit("60c-121t", 60, 121), 0, ("VERDICT=PASS ", "SCORE_CAP=8/10 ", " WARN=WARN_TEST_QUOTA ", " code_add=60 ", " test_add=121 "))
-        _expect_budget("c8-40c-121t-bloat", q_base, _quota_commit("40c-121t", 40, 121), 2, ("VERDICT=TEST_BLOAT_CHECK ", "SCORE_CAP=5/10 ", " code_add=40 ", " test_add=121 "), forbid=("WARN=",))
-        _expect_budget("c8-80c-240t-warn", q_base, _quota_commit("80c-240t", 80, 240), 0, ("VERDICT=PASS ", "SCORE_CAP=8/10 ", " WARN=WARN_TEST_QUOTA ", " code_add=80 ", " test_add=240 "))
-        _expect_budget("c8-79c-240t-bloat", q_base, _quota_commit("79c-240t", 79, 240), 2, ("VERDICT=TEST_BLOAT_CHECK ", "SCORE_CAP=5/10 ", " code_add=79 ", " test_add=240 "), forbid=("WARN=",))
-        q_241 = _quota_commit("100c-241t", 100, 241)
-        _expect_budget("c8-100c-241t-bloat", q_base, q_241, 2, ("VERDICT=TEST_BLOAT_CHECK ", "SCORE_CAP=5/10 ", " code_add=100 ", " test_add=241 "), forbid=("WARN=",))
-        _expect_budget("c8-100c-241t-allow", q_base, q_241, 0, ("VERDICT=PASS ", "SCORE_CAP=10/10 ", " code_add=100 ", " test_add=241 "), flags=("--mode", "enforce", "--allow-tests"), forbid=("WARN=",))
-        # Co-occurrence: WARN_TEST_QUOTA never masks OVER_1000_*, WARN_500_SPLIT_CHECK, RUST_CFG_PARSE_CHECK, or stricter SCORE_CAP
-        _expect_budget("c8-warn-must-split", q_base, _quota_commit("warn-split", 850, 200), 2, ("VERDICT=OVER_1000_MUST_SPLIT ", "SCORE_CAP=4/10 ", " WARN=WARN_TEST_QUOTA "))
-        q_nec = _quota_commit("warn-nec", 0, 80, {"presets/q.json": '{"k":1}\n' * 1050})
-        _expect_budget("c8-warn-nec", q_base, q_nec, 1, ("VERDICT=OVER_1000_NECESSITY_CHECK ", "SCORE_CAP=6/10 ", " WARN=WARN_TEST_QUOTA "))
-        _expect_budget("c8-warn-nec-ok", q_base, q_nec, 0, ("VERDICT=PASS_NECESSARY_1000 ", "SCORE_CAP=8/10 ", " WARN=WARN_TEST_QUOTA ", "confirmed irreducible batch (cap <=8/10)"), flags=("--mode", "enforce", "--confirm-necessary"))
-        _expect_budget("c8-warn-500", q_base, _quota_commit("warn-500", 501, 200), 0, ("VERDICT=WARN_500_SPLIT_CHECK ", "SCORE_CAP=8/10 ", " WARN=WARN_TEST_QUOTA ", "exceeds soft test quota", "exceeds 500-line budget; run split-loss check (cap <=8/10)"), forbid=("6/10",),)
-        _expect_budget("c8-bloat-500", q_base, _quota_commit("bloat-500", 501, 245), 2, ("VERDICT=TEST_BLOAT_CHECK ", "SCORE_CAP=5/10 ", "exceeds hard test quota", "exceeds 500-line budget; run split-loss check (cap <=8/10)"), forbid=("WARN=",),)
-        _expect_budget("c8-rust-uncertain", q_base, _quota_commit("rust-unc", 0, 80, {"src/q_bad.rs": "#[cfg(test)]\nmod unclosed {\n"}), 1, ("VERDICT=RUST_CFG_PARSE_CHECK ", "SCORE_CAP=7/10 "), forbid=("WARN_TEST_QUOTA",))
-        _expect_budget(
-            "c8-rust-500", q_base, _quota_commit("rust-500", 501, 80, {"src/q_bad.rs": "#[cfg(test)]\nmod unclosed {\n"}), 1,
-            ("VERDICT=RUST_CFG_PARSE_CHECK ", "SCORE_CAP=7/10 ", "exceeds 500-line budget; run split-loss check (cap <=8/10)"),
-            forbid=("WARN_TEST_QUOTA",),
-        )
-
+for script in ("check-baseline.py", "check-closeout.py", "pool-cooldown.py", "stitch-compare.py", "git_range.py"):
+    exec_ok(console_root / "scripts" / script, f"babbage/scripts/{script}")
+exec_ok(console_root / "scripts/check-pr-budget.py", "babbage/scripts/check-pr-budget.py")
 outbound_script = console_root / "scripts/check-outbound.py"
 if exec_ok(outbound_script, "babbage/scripts/check-outbound.py"):
     with tempfile.TemporaryDirectory() as td:
@@ -478,7 +285,7 @@ if exec_ok(outbound_script, "babbage/scripts/check-outbound.py"):
             "Bare dirs /tmp, /tmp/, /private/tmp, /private/tmp/, /var/folders, /var/folders/, /private/var/folders/, under /tmp/.\n"
             "Placeholders /tmp/<segment>, /private/tmp/<segment>, /var/folders/<segment>/ stay allowed.\n"
             "Relative docs/tmp/example, 文档/tmp/example, ./tmp/example, ../tmp/example, a/private/tmp/example, a/var/folders/ab/cd, https://example.com/tmp/x.\n"
-            "Run babbage/scripts/check-pr-budget.sh; discuss VERDICT=PASS or SCORE_CAP=8/10 separately.\n"
+            "Run babbage/scripts/check-pr-budget.py; discuss VERDICT=PASS or SCORE_CAP=8/10 separately.\n"
             "[PR-BUDGET] and [TRIAL-PR-BUDGET] prose with VERDICT=... and SCORE_CAP=<n>/10, or [PR-BUDGET] VERDICT=PASS alone.\n"
             "Run babbage/scripts/check-scope.py; prose mentioning SCOPE_AUDIT or SCOPE_AUDIT VERDICT=PASS alone stays allowed.\n"
             "Closes #87\nRefs #87\n"
@@ -581,11 +388,6 @@ if exec_ok(brief_script, "babbage/scripts/check-brief.py"):
                 errors.append(f"check-brief.py {label} failed (rc={by_file.returncode}/{by_stdin.returncode}): {out.strip()}")
         _REPO_FL = ("--repo", str(brepo))
 
-        _M_DUAL = (
-            "- Review Mode: standard-dual\n- Review A: providerInstanceId=`claudeAgent`, model=`claude-opus-4`, options=`{}`\n"
-            "- Review B: providerInstanceId=`codex`, model=`gpt-5-codex`, options=`{}`\n"
-            "- Gate Runner: providerInstanceId=`codex`, model=`gpt-5-codex`, options=`{}`"
-        )
         _M_VIEW = (
             "\n- Viewer: Baseline Screenshot: providerInstanceId=`codex`, model=`gpt-5-codex`, options=`{}`"
             "\n- Viewer: Visual Review: providerInstanceId=`claudeAgent`, model=`claude-opus-4`, options=`{}`"
@@ -593,19 +395,6 @@ if exec_ok(brief_script, "babbage/scripts/check-brief.py"):
         _M_DEGRADED = _M_DUAL.replace("standard-dual", "degraded-single").replace(
             "- Review B: providerInstanceId=`codex`, model=`gpt-5-codex`, options=`{}`\n", ""
         )
-        _T_LINK = "Tower Thread: [Tower · demo · Gen 1](https://example.test/t/1) (threadId: demo-1)\n"
-        def _code_brief(
-            heading: str = "# 【后端】 #170 | Add brief validator", header_extra: str = "",
-            scope: str = "- Allowed Files: babbage/scripts/check-brief.py\n- Required Reads: babbage/docs/ticket-template.md",
-            gates: str = "- Iteration Check: ./scripts/check.sh\n- Final Gate: ./scripts/check.sh",
-            models: str = _M_DUAL, tail: str = "",
-        ) -> str:
-            return (
-                f"{heading}\n\nRole instruction: Read /opt/babbage/docs/roles/coder.md first.\nSkill dir: /opt/babbage\n{_T_LINK}"
-                "Ticket: https://github.com/org/repo/issues/170\nBase and Authorization:\n- Worktree Base: origin/main\n"
-                f"- PR Base: main\n- Direct Test Evidence: authorized on temporary non-production resources for this Ticket\n{header_extra}\n"
-                f"## Scope\n{scope}\n\n## Gates\n{gates}\n\n## Isolated Resources\n- none\n\n## Subagent Models\n{models}\n{tail}"
-            )
         def _ro_brief(questions: str = "- How does routing resolve?\n  ```ts\n  ## Fake\n  - Allowed Files: <T>\n  export type Box<T> = { v: T };\n  ```") -> str:
             return (
                 f"# Read-only | Inspect routing\n\nRole instruction: Read /opt/babbage/docs/roles/explorer.md first.\nSkill dir: /opt/babbage\n{_T_LINK}"
@@ -658,7 +447,7 @@ if exec_ok(brief_script, "babbage/scripts/check-brief.py"):
         _brief("runner-sha", _runner_brief(), 0, ("PASS (runner,",), ("WARN:",))
         _brief("runner-sha256-git", _runner_brief(code_ref="0123456789abcdef" * 4), 0, ("PASS (runner,",), ("WARN:",))
         _brief("runner-digest", _runner_brief(code_ref="ghcr.io/org/eval@sha256:" + ("a1b2c3d4" * 8)), 0, ("PASS (runner,",), ("WARN:",))
-        _brief("ro-free-list-no-collision", _ro_brief("- Budget: how does check-pr-budget.sh count deletions?\n- Commands: which script runs CI?\n- Lock: how are ports reserved?\n- Storage: where are screenshots written?\n- Target: which branch is base?\n- Criteria: what blocks release?"), 0, ("PASS (read-only,",), ("WARN:",),)
+        _brief("ro-free-list-no-collision", _ro_brief("- Budget: how does check-pr-budget.py count deletions?\n- Commands: which script runs CI?\n- Lock: how are ports reserved?\n- Storage: where are screenshots written?\n- Target: which branch is base?\n- Criteria: what blocks release?"), 0, ("PASS (read-only,",), ("WARN:",),)
         long_runner = _runner_brief(extra_exec="  " + ("detail " * 550) + "\n")
         _brief("runner-over-3500", long_runner, 0, (f"WARN: runner brief length is {len(long_runner)} chars", f"PASS (runner, {len(long_runner)} chars)"))
         long_ro = _ro_brief("- Check long snippet\n  ```txt\n  " + ("中文说明" * 1000) + "\n  ```")
@@ -799,6 +588,7 @@ if exec_ok(brief_script, "babbage/scripts/check-brief.py"):
         if hijack_r.returncode != 65:
             errors.append(f"check-brief.py GIT_DIR hijack must exit 65, got rc={hijack_r.returncode}: {hijack_r.stdout} {hijack_r.stderr}")
 
+exec_ok(console_root / "scripts/scope_paths.py", "babbage/scripts/scope_paths.py")
 scope_script = console_root / "scripts/check-scope.py"
 if exec_ok(scope_script, "babbage/scripts/check-scope.py"):
     with tempfile.TemporaryDirectory() as td:
@@ -964,7 +754,7 @@ elif hs_ok:
     import hashlib, stat
     with tempfile.TemporaryDirectory() as td:
         tmp = pathlib.Path(td).resolve()
-        hs_env = {**os.environ, "XDG_STATE_HOME": str(tmp / "state")}
+        hs_env = {**os.environ, "HOME": str(tmp), "XDG_STATE_HOME": str(tmp / "state")}
         pid, bid = "proj-中文", "batch-gen1"
         exp_hash = hashlib.sha256(json.dumps([pid, bid], ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()[:16]
         def _hs(*args: str, stdin: str = "", cwd: pathlib.Path = tmp) -> subprocess.CompletedProcess[str]:
@@ -977,15 +767,8 @@ elif hs_ok:
             if _app(*row_t).returncode != 0: errors.append(f"handover-state.py append {row_t[1]} failed")
         if _app(1, "e2", "d-keep", "active", "none", "v2").returncode != 0 or _app(1, "e2", "d-keep", "active", "none", "diff").returncode == 0:
             errors.append("handover-state.py event_id replay idempotency/conflict check failed")
-        board_item = {
-            "Train": "train-1", "Wave": 1, "Runtime Mode": "auto", "Report Delivery": "Queue", "Ticket": "#10+#11", "Co-dispatch Overlap": "src/core.py", "Member Ticket State": {"#10": "coding", "#11": "coding"},
-            "Allowed Files": ["src/core.py"], "PR": "https://example.com/pr/1", "Origin": "Dispatched", "Train Type": "Code Train", "Visual Workflow": "yes", "Status": "Watching", "PR Repair Batches Used": 1,
-            "Resource Lock": "gpu-0:train-1", "Clean Rebase Records": [{"old_base": "a"*40, "old_head": "b"*40, "new_base": "c"*40, "new_head": "d"*40, "gate_result": "pass"}],
-        }
-        base_state = {
-            "Skill dir": "/opt/babbage", "Tower Runtime Mode": "full-access", "Routing Cooldowns": [], "Pool Cursors": {}, "Project Ledger": "none", "Batch State": "Continuous Advance", "Authorized Ticket Scope": "#10-#12",
-            "Target Base": "main", "Merged Batch Tickets": ["#9"], "In-Flight Board": [board_item], "Active Direct Subagents": [], "Pending Work": {"launch_reservations": [{"key": "k1"}], "post_archive_obligations": [{"ticket": "#9", "visual": "pending"}]},
-        }
+        base_state = handover_state()
+        board_item = base_state["In-Flight Board"][0]
         cwd_a, cwd_b = tmp / "cwd-a", tmp / "cwd-b"; cwd_a.mkdir(); cwd_b.mkdir()
         w1 = _hs("write", "--project-id", pid, "--batch-id", bid, "--generation", "1", "--launch-id", "req-1", "--as-of", "2026-12-08T12:00:00Z", "--input", "-", stdin=json.dumps(base_state), cwd=cwd_a)
         if w1.returncode != 0: errors.append(f"handover-state.py write failed: {w1.stderr.strip()}")
@@ -1282,8 +1065,8 @@ with tempfile.TemporaryDirectory() as td:
     if ok_reg or ok_sim or not {(target_exp, "valid-section"), (target_exp, "explicit-id"), (target_exp, "release.")}.issubset(expanded_ok):
         errors.append(f"skill-dir anchor self-check (valid) failed: reg={ok_reg} sim={ok_sim} refs={expanded_ok}")
 
-    budget_cmd = re.search(r'(?m)^"<skill-dir>/scripts/check-pr-budget\.sh" .*$', pathlib.Path(main_dir, "docs/roles/coder.md").read_text(encoding="utf-8"))
-    if not budget_cmd: errors.append("babbage/docs/roles/coder.md: missing <skill-dir>/scripts/check-pr-budget.sh command")
+    budget_cmd = re.search(r'(?m)^"<skill-dir>/scripts/check-pr-budget\.py" .*$', pathlib.Path(main_dir, "docs/roles/coder.md").read_text(encoding="utf-8"))
+    if not budget_cmd: errors.append("babbage/docs/roles/coder.md: missing <skill-dir>/scripts/check-pr-budget.py command")
     else:
         tenv = clean_git_env()
         tg = TmpGit(target_repo, tenv)
@@ -1349,12 +1132,12 @@ def check_local_routing(repo: pathlib.Path, env: dict[str, str]) -> None:
             matched = {k for tl, pat, ks in matchers if (tl in ll if tl is not None else pat.search(lt)) for k in ks}
             if matched: errors.append(f"{rel_tf}:{ln} ({source}): leaks local routing {'/'.join(sorted(matched))} from {table}")
     def listed(*a: str) -> list[str]:
-        out = subprocess.check_output(["git", "-C", str(repo), "ls-files", *a, "*.md", "*.sh", "*.yaml", "*.yml"], env=env, text=True)
-        return sorted(f for f in out.splitlines() if f and not f.startswith("babbage/docs/vendor/"))
+        out = subprocess.check_output(["git", "-C", str(repo), "ls-files", "-z", *a, "*.md", "*.sh", "*.py", "*.yaml", "*.yml"], env=env)
+        return sorted(os.fsdecode(f) for f in out.split(b"\0") if f and not f.startswith(b"babbage/docs/vendor/"))
     for rf in listed("--cached", "--others", "--exclude-standard"):
         if (repo / rf).is_file(): scan("working-tree", rf, (repo / rf).read_text(encoding="utf-8"))
     for rf in listed("--cached"):
-        if (sp := run_cmd(["git", "-C", str(repo), "show", f":{rf}"], env=env)).returncode == 0: scan("staged", rf, sp.stdout)
+        if (sp := run_cmd(["git", "-C", str(repo), "show", f":{rf}"], env=env, encoding="utf-8")).returncode == 0: scan("staged", rf, sp.stdout)
 
 EXPECTED_ROUTING_SLOTS = (
     "Code: Backend", "Code: Frontend", "Code: Visual", "Review Primary 1", "Review Primary 2", "Review Fallback",
@@ -1491,6 +1274,15 @@ with tempfile.TemporaryDirectory() as td:
         notes.write_text("Clean.\n", encoding="utf-8")
         _expect(f"staged-only leak via {table}", env, [leak("staged")])
         tg.git("add", "notes.md")
+    tg.git("config", "core.quotePath", "true")
+    for name in ("route.py", "路由.py"):
+        probe = tg.path / name
+        probe.write_text("route = 'acme-relay'\n", encoding="utf-8")
+        _expect(name, xdg_env, [f"{name}:1 (working-tree): leaks local routing Instance ID from {tables[0]}"])
+        tg.git("add", name)
+        probe.write_text("clean = True\n", encoding="utf-8")
+        _expect(name, xdg_env, [f"{name}:1 (staged): leaks local routing Instance ID from {tables[0]}"])
+        tg.git("rm", "-f", name)
     tables[0].write_text(valid_table + "| Hygiene | `hyg-private` | `hyg-gw/pool-h/model-h-1` | `high` | `{}` | `model-h` |\n", encoding="utf-8")
     notes.write_text("Clean.\n", encoding="utf-8"); tg.git("add", "notes.md")
     _expect("historical Hygiene row clean", xdg_env, [])
@@ -2051,8 +1843,8 @@ check_muts(check_handover_contract, root_doc_files, "handover contract", (
 
 # Engineering adjudication, Runner, Concurrency, Real-device capture, Co-dispatch, T3 native & Closeout contracts.
 ENG_ADJ_CHECKS = (
-    ("babbage/docs/dispatch-reference.md", _s(r"## Ticket Selection Branches"), (r"(?i)single paginated list pass.*?targeted `read_issue`.*?`url` or a pure numeric string `key`.*?\"193\".*?`GET \.\.\./dependencies/blocked_by`", r"(?i)routing holds\.\*\*[^.]*required-slot preflight.*?keep filling open execution slots with independent", r"(?i)`351–1000`[^.]*without requesting a pre-dispatch user size ruling", r"(?i)never overrides.*?check-pr-budget\.sh.*?actual diff \(code, tests, assets and deletions\)", r"(?i)clearly over `1000` lines or carries separable product tradeoffs", r"(?i)propose a \[Supersede\]\(pr-closeout-exceptions\.md#supersede\) for explicit user approval", ), (r"(?i)user's ruling on its size|pure-engineering Supersede directly", )),
-    ("babbage/docs/pr-budget.md", r"(?ms)^# PR Budget\n.*", (r"(?i)`≤ 350` handwritten lines", r"(?i)`351–1000` lines never overrides.*?check-pr-budget\.sh.*?actual diff", ), (r"(?i)unless a user size ruling is recorded|accounting for any recorded user size ruling", )),
+    ("babbage/docs/dispatch-reference.md", _s(r"## Ticket Selection Branches"), (r"(?i)single paginated list pass.*?targeted `read_issue`.*?`url` or a pure numeric string `key`.*?\"193\".*?`GET \.\.\./dependencies/blocked_by`", r"(?i)routing holds\.\*\*[^.]*required-slot preflight.*?keep filling open execution slots with independent", r"(?i)`351–1000`[^.]*without requesting a pre-dispatch user size ruling", r"(?i)never overrides.*?check-pr-budget\.py.*?actual diff \(code, tests, assets and deletions\)", r"(?i)clearly over `1000` lines or carries separable product tradeoffs", r"(?i)propose a \[Supersede\]\(pr-closeout-exceptions\.md#supersede\) for explicit user approval", ), (r"(?i)user's ruling on its size|pure-engineering Supersede directly", )),
+    ("babbage/docs/pr-budget.md", r"(?ms)^# PR Budget\n.*", (r"(?i)`≤ 350` handwritten lines", r"(?i)`351–1000` lines never overrides.*?check-pr-budget\.py.*?actual diff", ), (r"(?i)unless a user size ruling is recorded|accounting for any recorded user size ruling", )),
     ("babbage/docs/roles/coder.md", _s(r"### 1\. Implement, Verify and Commit", r"^### |\Z"), (r"≤ 350 handwritten lines", ), (r"user's recorded Ticket size ruling", )),
     ("babbage/docs/roles/coder.md", _s(r"### 2\. Review", r"^### |\Z"), (r"zero open in-scope `\[Blocking\]` findings remain after R1 \(excluding any Tower Split-Ticket Overrule", ), ()),
     ("babbage/docs/pr-closeout.md", _s(r"## Closeout Checks"), (r"Zero open in-scope blockers may remain after any recorded \[Split-Ticket Overrule\]", ), ()),
@@ -2204,7 +1996,7 @@ CO_DISPATCH_CHECKS = (
     ("babbage/docs/roles/reviewer.md", _s(r"## Scoring \(1–10\)"), (r"`WARN_500_SPLIT_CHECK`", r"`8/10` `SCORE_CAP`", r"silent De-bundle"), ()),
     ("babbage/docs/pr-budget.md", r"(?ms)^# PR Budget\n.*", (r"discretionary release", r"`standard-dual` passes with both routes `≥ 7/10`", r"triggers silent \[De-bundle\]\(pr-closeout-exceptions\.md#de-bundle\)"), ()),
     ("babbage/docs/pr-ops.md", _s(r"### Ticket Links"), (r"one per member Ticket \(`2` unique lines\)", ), ()),
-    ("babbage/docs/pr-closeout.md", _s(r"## Closeout Checks"), (r"`Ticket:` or `Tickets:`", r"Link each member Ticket individually with `link_issue`", r'exact set match `\["<base>",\["Closes #<n1>",\.\.\.\],\|N\|,N\]`'), ()),
+    ("babbage/docs/pr-closeout.md", _s(r"## Closeout Checks"), (r"`Ticket:` or `Tickets:`", r"Link each member Ticket individually with `link_issue`", r"--ticket N", r"--co-dispatch", r"--integration-child", r"--integration-closeout"), ()),
     ("babbage/docs/pr-closeout.md", _s(r"## Release"), (r"each Ticket with `read_issue`", r"`state\.category`[^.]*`closed` on default or `open` on an Integration Branch", r"\(pr-closeout-exceptions\.md#de-bundle\)"), ()),
     ("babbage/docs/pr-closeout-exceptions.md", _s(r"## De-bundle"), (r"if a joint PR already exists, disable auto-merge", r"completely strip every code, test and doc change belonging to `#B`", r"Restart Review at R1", r"if no PR exists yet"), ()),
     ("babbage/docs/handover.md", _s(r"## 2\. Outgoing Tower"), (r"`Co-dispatch Overlap`", r"`Member Ticket State`", r"unfinished Supersede or De-bundle steps"), ()),
@@ -2222,10 +2014,10 @@ MIGRATED_GH_RE = re.compile(
     r"\bgh\s+(?:issue\s+view|pr\s+create(?!\s+--head\b)|pr\s+merge(?!\s+<URL>\s+--match-head-commit\b))"
 )
 T3_NATIVE_CHECKS = (
-    ("babbage/docs/pr-closeout.md", _s(r"## Closeout Checks"), (r"gh pr view <URL> --json baseRefName,body,closingIssuesReferences", ), ()),
+    ("babbage/docs/pr-closeout.md", _s(r"## Closeout Checks"), (r"check-closeout\.py", r"--reviewed-sha", r"--deletion-only", r"actual-base self-check"), (r"gh pr view", r"actual-base reviews")),
     ("babbage/docs/pr-closeout.md", _s(r"## Release"), (r"repo's agreed merge method via `pull_request_merge`[^.]*`expectedHeadSha`", r"`auto` and `stack` explicitly disabled", r"`gh pr merge <URL> --match-head-commit <sha>`[^.]*merge queue", r"`pull_request_read`[^.]*`isCrossRepository: false`[^.]*`head\.repo\.full_name == base\.repo\.full_name`", r"`read_issue`[^.]*dispatch-reference\.md#ticket-selection-branches"), ()),
     ("babbage/docs/pr-ops.md", _s(r"## 1\. PR Writing, Formal PRs and Public Comments"), (r"`pull_request_create`", r"`pull_request_update`", r"`pull_request_list`", r"`pull_request_read`", r"`gh api user -q \.login`", r"`pull_request_respond`.*?`resolved: true`"), ()),
-    ("babbage/docs/pr-ops.md", _s(r"## 3\. Remote CI and Recovery"), (r"`pull_request_read`", r"`ci_logs`", r"`/check-runs/<id>/annotations`"), ()),
+    ("babbage/docs/pr-ops.md", _s(r"## 3\. Remote CI and Recovery"), (r'`pull_request_read`[^.]*include: \["checks", "comments", "threads"\]', r"`ci_logs`", r"`/check-runs/<id>/annotations`"), ()),
     ("babbage/docs/pr-ops.md", r"(?ms)^## 4\. Global Brake and Stop\n.*", (r"`pull_request_list`", r"disable auto-merge and dequeue[^.]*GitHub CLI/API"), ()),
     ("babbage/docs/pr-ops-branches-recovery.md", _s(r"### Integration Branches", r"^### |\Z"), (r"`pull_request_create` only from a thread checked out on the verified Integration Branch", r"`gh pr create --head <integration-branch>"), ()),
     ("babbage/docs/pr-ops-branches-recovery.md", r"(?ms)^## Failures and Exceptions\n.*", (r"`ci_logs`", r"`pull_request_read`", r"`gh api rate_limit`", r"`disable-auto-merge`", r"`git range-diff`"), ()),
@@ -2266,8 +2058,8 @@ check_muts(check_t3_native_contract, root_doc_files, "t3-native contract", (
 
 VIEWER_NATIVE_CHECKS = (
     ("babbage/docs/roles/viewer.md", _s(r"## Web Capture Specs"), (r"(?i)`preview_resize`[^.]*CSS[^.]*(?:does not|without)[^.]*DPR[^.]*(?:user agent|\bUA\b)", r"(?i)verify actual DPR[^.]*output PNG pixel dimensions", r"(?i)dedicated real-device emulation capture channel[^.]*silently downgrading", ), ),
-    ("babbage/docs/roles/viewer.md", _s(r"## Procedure"), (r"`preview_status`.*?`preview_open\([^)]*environment-port[^)]*\)`.*?`preview_resize`.*?`preview_wait_for`.*?`preview_act`.*?`preview_snapshot\(save: true\)`.*?`screenshotPath`.*?`t3_preview_close`", r"(?i)`preview_resize`[^.]*CSS[^.]*DPR or UA.*?dedicated real-device emulation capture channel", r"`device_list`.*?`device_open\(hostId, deviceId\)`.*?`agent-device`.*?`device_screenshot`.*?`device_close`", r"`<skill-dir>/scripts/stitch-compare\.sh`", ), ),
-    ("babbage/docs/pr-takeover.md", _s(r"## Three-State Preflight"), (r"\(roles/viewer\.md#procedure\)", r"\(roles/viewer\.md#web-capture-specs\)", r"`preview_\*`.*?`preview_snapshot\(save: true\)`.*?`t3_preview_close`", r"`device_\*`.*?`agent-device`.*?`device_screenshot`", r"(?i)`preview_resize`[^.]*DPR/UA[^.]*real-device emulation channel[^.]*\(roles/viewer\.md#web-capture-specs\)", r"`<skill-dir>/scripts/stitch-compare\.sh`", ), ),
+    ("babbage/docs/roles/viewer.md", _s(r"## Procedure"), (r"`preview_status`.*?`preview_open\([^)]*environment-port[^)]*\)`.*?`preview_resize`.*?`preview_wait_for`.*?`preview_act`.*?`preview_snapshot\(save: true\)`.*?`screenshotPath`.*?`t3_preview_close`", r"(?i)`preview_resize`[^.]*CSS[^.]*DPR or UA.*?dedicated real-device emulation capture channel", r"`device_list`.*?`device_open\(hostId, deviceId\)`.*?`agent-device`.*?`device_screenshot`.*?`device_close`", r"`<skill-dir>/scripts/stitch-compare\.py`", ), ),
+    ("babbage/docs/pr-takeover.md", _s(r"## Three-State Preflight"), (r"\(roles/viewer\.md#procedure\)", r"\(roles/viewer\.md#web-capture-specs\)", r"`preview_\*`.*?`preview_snapshot\(save: true\)`.*?`t3_preview_close`", r"`device_\*`.*?`agent-device`.*?`device_screenshot`", r"(?i)`preview_resize`[^.]*DPR/UA[^.]*real-device emulation channel[^.]*\(roles/viewer\.md#web-capture-specs\)", r"`<skill-dir>/scripts/stitch-compare\.py`", ), ),
 )
 run_contract("viewer-native", root_doc_files, VIEWER_NATIVE_CHECKS, (
     ("viewer missing preview_resize DPR/UA boundary", "babbage/docs/roles/viewer.md", "does not control DPR or", "matches host"),
@@ -2334,7 +2126,7 @@ run_contract("structured-output", root_doc_files, STRUCTURED_OUTPUT_CHECKS, (
 ), use_regex=True)
 
 CLOSEOUT_POINTER_CHECKS = (
-    ("babbage/docs/roles/coder-closeout.md", _s(r"## Closeout Report"), (r"`\[Closeout Report\] <full Head SHA> #<seq>`", r"(?i)Never leak private report content[^.]*into the PR body or public comments", r"≤ 25`-line", r"Report Locator: <Train threadId> marker \[Closeout Report\] <full Head SHA> #<seq>", r"(?i)exempt from the 25-line cap", r"VERDICT=PASS SCORE_CAP=10/10 code_budget=<n> non_lock=<n>", r"(?i)exit code is `0`, `VERDICT=PASS`, no `WARN=` field appears, no exemption flag[^.]*`non_lock <= 1000`", r"(?i)`code_budget`.*?`code_add`.*?`code_del >= 4 \* code_add`.*?`code_add \+ code_del`", r"(?i)any `WARN=` such as `WARN=WARN_TEST_QUOTA`[^.]*full script output line", r"(?i)Omit empty default items \(`Visible Change: none`, empty `Screenshots`, empty `Rejection List`", r"Review Tally \(R1\): - <reviewer model>:", r"(?i)R2 or `R2-closeout`[^.]*`R2 New Findings:`[^.]*never mix them into `Review Tally \(R1\):`", ), ),
+    ("babbage/docs/roles/coder-closeout.md", _s(r"## Closeout Report"), (r"`\[Closeout Report\] <full Head SHA> #<seq>`", r"(?i)Never leak private report content[^.]*into the PR body or public comments", r"≤ 25`-line", r"Report Locator: <Train threadId> marker \[Closeout Report\] <full Head SHA> #<seq>", r"(?i)exempt from the 25-line cap", r"VERDICT=PASS SCORE_CAP=10/10 code_budget=<n> non_lock=<n>", r"(?i)exit code is `0`, `VERDICT=PASS`, no `WARN=` field appears, no exemption flag[^.]*`non_lock <= 1000`", r"(?i)no exemption flag[^.]*`--allow-migration`.*?Copy `code_budget` from the script", r"(?i)any `WARN=` such as `WARN=WARN_TEST_QUOTA`[^.]*full script output line", r"(?i)Omit empty default items \(`Visible Change: none`, empty `Screenshots`, empty `Rejection List`", r"Review Tally \(R1\): - <reviewer model>:", r"(?i)R2 or `R2-closeout`[^.]*`R2 New Findings:`[^.]*never mix them into `Review Tally \(R1\):`", ), ),
     ("babbage/docs/roles/coder-closeout.md", _s(r"## Delta Update"), (r"≤ 12`-line delta update", r"git range-diff <old-base>\.\.<old-head> <new-base>\.\.<new-head>", r"Reviewed Anchor SHA ancestry and cumulative diff checks", r"\[Delta Update\] <full Head SHA> #<seq>", r"carried forward from <anchor>: <count> views", r"Baseline Locator: <Train threadId> marker \[Closeout Report\] <baseline full Head SHA> #<base-seq>", r"via \[Delta Update\]", r"(?i)Never recopy historical review rounds, unchanged viewports or raw PR budget strings", ), ),
     ("babbage/docs/roles/coder-closeout.md", r"(?ms)^## Readback Lookup\n.*", (r'`t3_thread_read` \(`view: "messages"`, `limit: 5`\)[^.]*`beforePosition`', r"`itemId`/`textOffset`", r"latest `\[Closeout Report\] <full Head SHA> #<seq>`[^.]*`PR` URL and full `Head SHA` match the target head \(live PR head for Tower release, or the shard's recorded head SHA for retrospectives\)", r"current `\[Delta Update\] <full Head SHA> #<seq>` by `PR` URL and target `Head SHA`[^.]*`via \[Delta Update\]`[^.]*`Baseline Locator`[^.]*own marker, `PR` URL and recorded SHA", r"queues `\[Report Request\]` and holds release; retrospectives apply the unmarked-report fallback.*?before marking that sample unavailable", ), ),
     ("babbage/docs/roles/coder-lightweight-check.md", r"(?ms)^# Same-PR Lightweight Check\n.*", (r"\[Delta Update\]\(coder-closeout\.md#delta-update\)", r"`Lightweight Check \(anchor <SHA>\): <command> → pass`", ), ),
@@ -2346,7 +2138,7 @@ CLOSEOUT_POINTER_CHECKS = (
 run_contract("closeout-pointer", root_doc_files, CLOSEOUT_POINTER_CHECKS, (
     ("readback requires live head for retro", "babbage/docs/roles/coder-closeout.md", r"target head \(live PR\s+head for Tower release, or the shard's recorded head SHA for retrospectives\)", "live PR head"),
     ("routine PASS drops non_lock<=1000 guard", "babbage/docs/roles/coder-closeout.md", r"and `non_lock <= 1000`", ""),
-    ("routine PASS drops deletion-heavy code_budget rule", "babbage/docs/roles/coder-closeout.md", r"`code_del >= 4 \* code_add`", "`code_del > 0`"),
+    ("routine PASS allows migration", "babbage/docs/roles/coder-closeout.md", r"`--allow-migration`", ""),
     ("WARN PASS allowed to abbreviate", "babbage/docs/roles/coder-closeout.md", r"no\s+`WARN=` field appears,\s*", ""),
     ("Tower drops WARN readback trigger", "babbage/docs/pr-closeout.md", r"or\s+`WARN=` budgets", "budgets"),
     ("Tower drops Code Train Pull Reports scope", "babbage/docs/pr-closeout.md", r"Code Train `Pull Reports`", "`Pull Reports`"),

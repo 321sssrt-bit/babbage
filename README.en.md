@@ -30,12 +30,17 @@ rest to the **Trains** it dispatches.
 ## Quick Start
 
 **Prerequisites**: [T3 Code](https://github.com/pingdotgg/t3code) (at least two distinct Model Families configured;
-three recommended for standard dual review), an authenticated GitHub CLI (`gh`), and Git.
+three recommended for standard dual review), an authenticated GitHub CLI (`gh`), Git, and Python 3.12 or later.
+On Windows, run the checkers directly with Python. The installer below requires Bash and POSIX symlinks.
+Native Windows installation is not yet supported.
 
 ```bash
 git clone https://github.com/321sssrt-bit/babbage.git ~/.agents/babbage
 ~/.agents/babbage/scripts/install.sh
 ```
+
+Before invoking any skill, the caller must verify that its SKILL.md is readable. If missing or unreadable,
+stop immediately and report it. Never bypass Babbage to make changes or merge a PR.
 
 Open your target repository in T3 Code and start in four steps:
 
@@ -81,7 +86,10 @@ Day to day, a delivery loop feels like this:
   targeting ≤350 handwritten lines at drafting and checked by a deterministic PR budget script. Indivisible
   `501–1000`-line diffs or up to 2 overlapping same-track Tickets under **Controlled Co-dispatch** can clear via
   Tower discretionary release after passing dual review, or silently **De-bundle** back to single-Ticket review if
-  anything fails.
+  anything fails. The [Python budget checker](babbage/docs/pr-budget.md) counts the larger side of a code
+  rewrite and preserves deletion relief. Explicitly authorized single-Ticket migrations get split review at
+  1001–1500 code lines and a 2000-line aggregate limit. Absolute test warning and blocking thresholds rise
+  from 200 and 350 to 300 and 500 additions. Ratio checks still apply.
 - **Play to each model's strengths**: split coding, review, visual checks, gate runs, cleanup, and exploration across
   the models best suited for each, using cross-family review to cure self-review blind spots.
 - **English internals, your language at the surface**: specs, Dispatch Briefs, subagent prompts, and review reports

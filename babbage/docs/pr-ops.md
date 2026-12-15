@@ -43,10 +43,9 @@ keywords (`close`/`fix`/`resolve`); cite other Issues as plain `#<m>`. Tower ver
 
 ## 3. Remote CI and Recovery
 
-Before release, inspect PR state and checks via `pull_request_read` (`include: ["checks"]`) and failing logs via
-`ci_logs`. Use GitHub CLI/REST for branch-protection required checks, `/check-runs/<id>/annotations` on non-green runs,
-commit statuses and required reviews. Also check external bot reviews and any declared blocking bot before release
-under [Failures and Exceptions](pr-ops-branches-recovery.md#failures-and-exceptions).
+Before release use one `pull_request_read` per head (`include: ["checks", "comments", "threads"]`).
+[Complete the read](pr-ops-branches-recovery.md#failures-and-exceptions) before ruling. Use `ci_logs` for failures,
+GitHub CLI/REST for required checks/reviews, non-green `/check-runs/<id>/annotations` and commit statuses.
 
 ### Remote CI decisions
 

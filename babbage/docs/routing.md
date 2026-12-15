@@ -49,6 +49,10 @@ repository override. When omitted, inherit the effective `Code: Backend` slot. A
   cannot be attributed to a slot. Ask the user to run `/babbage-setup` (`$babbage-setup` in Codex).
 - **Required slots.** For each candidate, resolve its Train slot and the subagent slots required by its Brief and
   effective review mode, including visual roles when applicable. For a direct dispatch, resolve the assigned role.
+  Code Trains require Gate Runner unless
+  [direct execution](dispatch-reference.md#worktree-environment-and-direct-gates) is declared via
+  `- Direct Final Gate:`. Skip only that assignment's Gate Runner lookup. Continue checking all
+  13 built-in slots for table health and keep leaf `codex` permissions unchanged.
   Apply Code Slot Lookup, review fallback, effort, diversity and permissions under sections 2–4. If a required route
   is missing, ambiguous or unavailable after these rules, stop that assignment before launch and ask the user to
   resolve the slot through setup. For Tickets, apply [Routing Holds](dispatch-reference.md#ticket-selection-branches).
@@ -113,15 +117,40 @@ in an accepted Train's Brief. Read-only checks leave the cursor
 untouched. Put only the selected concrete route in tool calls and each Brief entry. Trains report quota evidence
 to Tower and keep using the Brief contract.
 
-**Cooldown.** When provider evidence identifies the account instance and confirms its quota is exhausted, record
-that Instance ID in Tower's local cooldown state. A generic 429, timeout, permission failure or model outage alone
-is insufficient. Skip the instance across pool selections. For a request pinned to it, stop and report the cooldown.
-Re-admit it on the next dispatch at or after the verified reset time, or earlier on provider or user confirmation
-of recovery. If the reset is unknown, wait for confirmation of recovery. For an unpinned request, the next eligible
-member can be used after a confirmed rejection under [Runtime Provider Failure](#runtime-provider-failure).
-Apply reports from accepted work to future selections.
-If no member is eligible, report the affected slot and its blocking reasons. Continuing on another model requires
-the user's decision. Transfer cooldown and rotation state under [Tower Handover](handover.md#2-outgoing-tower).
+**Shared cooldowns.** Tower uses `<skill-dir>/scripts/pool-cooldown.py` for all pools and projects on this
+machine under the same user. Keep `<state-dir>/babbage/cooldowns.json` local. On ledger errors hold affected
+routing and report. Use the following commands:
+
+- Before each selection run `status --instances <id> [<id> ...]` for the pool, including any pin. Skip
+  `cooling` instances across pools regardless of model. A pinned cooling instance blocks the request.
+  `healthy` means no active exclusion at read time (including at or after UTC reset). Check capabilities as
+  usual. For explicit requests or unknown cold-start availability see [Light Probe](routing-guide.md#light-probe).
+- Only when provider evidence identifies the instance and confirms quota exhaustion, run
+  `record --instance-id <id> --model <model> --reason quota-exhausted --source <evidence-ref>` with
+  `--reset-at <UTC>` (ISO-8601) or the provider's relative duration, e.g. `--reset-at "Resets in 1h2m3s"`
+  at observation time. For unknown resets use `--until manual-user-lift`. Never guess a deadline or record
+  a generic 429, timeout, permission error or transient outage. Keep secrets out of evidence references.
+- For early or manual recovery, confirm with the user or provider against the observed `record_id`, then run
+  `clear --instance-id <id> --if-record <record_id> --confirmed-by user` (or `provider`). On stale clear,
+  reread and require fresh confirmation. Read-only Retrospectives use only `status` before approval.
+
+At [Tower Handover](handover.md#2-outgoing-tower), retain each batch's independent `Pool Cursors`. Treat snapshot
+`Routing Cooldowns` as historical evidence only. Always reread the shared ledger, even if empty or absent.
+Never replay, merge or restore snapshot cooldowns over newer records or clears.
+
+After a confirmed rejection use the next eligible unpinned member under
+[Runtime Provider Failure](#runtime-provider-failure). Apply reports from accepted work to future selections.
+If no member is eligible, report the affected slot and its blocking reasons. Changing models needs user approval.
+
+**Tower in-place account change.** Only after confirmed exhaustion of Tower's own instance (never on low
+remaining quota), record it as above. If the user pinned this session to the instance, stop and report.
+Otherwise select a healthy member of the same unambiguous configured pool under the dispatch rules above,
+requiring the same driver, identical model ID and support for the current effort and options. Preserve permissions.
+If eligible, call `t3_thread_configure(modelSelection: {instanceId, model, options})` on this Tower thread,
+then read back with `t3_thread_configure` without a selection. Verify the instance, model and options before
+continuing or advancing the cursor. If no member qualifies, configuration fails or verification is uncertain,
+stop and report. This affects subsequent turns only. Reconcile failed or in-flight work separately and always
+honor mandatory context or threshold handovers.
 
 ## 3. Table Header and Dynamic Effort
 

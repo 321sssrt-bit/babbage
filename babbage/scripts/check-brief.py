@@ -3,18 +3,21 @@
 # Validates a Dispatch Brief against babbage/docs/ticket-template.md.
 # Exits 0 on pass (warning on Code/Sweeper/Runner > 3,500 chars), 1 on violations, 64 on usage errors, 65 on git errors.
 from __future__ import annotations
-import argparse, dataclasses, json, os, pathlib, re, subprocess, sys
+import argparse, dataclasses, json, pathlib, re, subprocess, sys
+sys.dont_write_bytecode = True  # Keep the installed runtime clean for the next batch.
+from git_range import git_env
+from scope_paths import git_path, relative_path
 
 LENGTH_LIMIT = 3500
 FENCE_RE, HEADING_RE, KEY_LINE_RE = re.compile(r"^([ \t]*)(`{3,}|~{3,})(.*)$"), re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*$"), re.compile(r"^([A-Za-z][A-Za-z0-9 /-]*):(.*)$")
-ROLE_RE = re.compile(r"^Read (.+)/docs/roles/(coder|explorer|sweeper-execute|runner)\.md first\.$")
+ROLE_RE = re.compile(r"^Read (.+)[\\/]docs[\\/]roles[\\/](coder|explorer|sweeper-execute|runner)\.md first\.$")
 CODE_SINGLE_RE = re.compile(r"^# (?!(?:Read-only|Sweep|Run)\s*\|)[^#|]*[^\s#|][^#|]*#(\d+)\s*\|\s*\S")
 CODE_JOINT_RE = re.compile(r"^# (?!(?:Read-only|Sweep|Run)\s*\|)[^#|]*[^\s#|][^#|]*#(\d+)\+#(\d+)\s*\|\s*\S")
 JOINT_DELIVERY_RE = re.compile(r"^#(\d+)(?:\s*,\s*|\s*\+\s*)#(\d+)\s*\(\s*authorized batch policy\s*\)$", re.I)
 VISUAL_HEADING_RE = re.compile(r"^# (?:\[visual\]|【视觉】)", re.I)
 ISSUE_URL_RE = re.compile(r"^https?://([^/\s?#\\]+)/([^/\s?#\\]+/[^/\s?#\\]+)/issues/(\d+)/?$", re.I)
 ROUTE_RE = re.compile(r"providerInstanceId=`([^`\s]+)`,\s*model=`([^`\s]+)`,\s*options=`(.*?)`(?:,\s*runtimeMode=`([^`\s]+)`)?")
-ABS_PATH_RE, GLOB_CHAR_RE, NEW_PREFIX_RE = re.compile(r"^(?:/|[A-Za-z]:[/\\])"), re.compile(r"[*?\[\]]"), re.compile(r"^new:[ \t]*(.+)$", re.I)
+NEW_PREFIX_RE = re.compile(r"^new:[ \t]*(.+)$", re.I)
 PLACEHOLDER_RE = re.compile(r"<(?!(?:https?://|mailto:|/))(\.{3}|[^\W\d_][^<>=\n\"'@]*[^\W_]|[^\W\d_])>")
 PINNED_REF_RE = re.compile(r"^(?:[0-9a-f]{40}(?:[0-9a-f]{24})?|(?:\S+@)?sha256:[0-9a-f]{64})$", re.I)
 EMPTY_TOKENS = frozenset({"none", "n/a", "na", "null", "nil", "empty", "—"})
@@ -22,11 +25,11 @@ ROUTE_PLACEHOLDERS = EMPTY_TOKENS | {"tbd", "todo", "placeholder"}
 VIEWER_LABELS = ("Viewer: Baseline Screenshot", "Viewer: Visual Review")
 ROLE_TO_VARIANT = {"coder": "code", "explorer": "read-only", "sweeper-execute": "sweeper", "runner": "runner"}
 BASE_AUTH_REQ = ("Worktree Base", "PR Base", "Direct Test Evidence")
-GIT_OVERRIDE_VARS = frozenset({"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX"})
 
 @dataclasses.dataclass(frozen=True)
 class SectionSpec:
     kind: str; required: tuple[str, ...] = (); optional: tuple[str, ...] = (); xor_group: tuple[str, ...] = ()
+    optional_section: bool = False
     @property
     def allowed(self) -> set[str]: return {*self.required, *self.optional, *self.xor_group}
 
@@ -37,10 +40,11 @@ class VariantSpec:
 
 VARIANTS: dict[str, VariantSpec] = {
     "code": VariantSpec("coder.md", ("Role instruction", "Skill dir", "Tower Thread", "Base and Authorization"),
-        SectionSpec("labeled", BASE_AUTH_REQ, ("PR-only brake", "Test-infra Ticket", "Joint Delivery")),
+        SectionSpec("labeled", BASE_AUTH_REQ, ("PR-only brake", "Test-infra Ticket", "Migration Authorization", "Joint Delivery")),
         {"Scope": SectionSpec("labeled", ("Required Reads",), ("Exclusions", "Capture Evidence", "Visual Baseline"), ("Allowed Files", "Investigation Scope")),
-         "Gates": SectionSpec("labeled", ("Iteration Check", "Final Gate")), "Isolated Resources": SectionSpec("list"),
-         "Subagent Models": SectionSpec("labeled", ("Review Mode", "Review A", "Gate Runner"), ("Review B", "Review Fallback", *VIEWER_LABELS))}, True, ("Ticket", "Tickets")),
+         "Environment": SectionSpec("labeled", ("Worktree Dependencies",), optional_section=True),
+         "Gates": SectionSpec("labeled", ("Iteration Check", "Final Gate"), ("Direct Final Gate",)), "Isolated Resources": SectionSpec("list"),
+         "Subagent Models": SectionSpec("labeled", ("Review Mode", "Review A"), ("Review B", "Gate Runner", "Review Fallback", *VIEWER_LABELS))}, True, ("Ticket", "Tickets")),
     "read-only": VariantSpec("explorer.md", ("Role instruction", "Skill dir", "Tower Thread", "Objective"), None,
         {"Scope": SectionSpec("labeled", ("Search Scope",)), "Questions": SectionSpec("list")}, False),
     "sweeper": VariantSpec("sweeper-execute.md", ("Role instruction", "Skill dir", "Tower Thread", "Scan Base SHA", "Base and Authorization"),
@@ -144,6 +148,14 @@ def validate_labeled_items(items, spec: SectionSpec, scope: str, variant: str, k
         elif len(present) > 1: violations.append(f"line {vals[present[1]][0]}: mutually exclusive items " + " and ".join(f"'- {n}:'" for n in present) + f" cannot both appear in {scope}")
     return vals
 
+def skill_path(raw: str):
+    if ".." in re.split(r"[\\/]", raw):
+        return None
+    if raw.startswith("/") and not raw.startswith(("//", "/\\")):
+        return pathlib.PurePosixPath(raw)
+    path = pathlib.PureWindowsPath(raw)
+    return path if path.is_absolute() else None
+
 def detect_variant(heading, header_keys, sections):
     role_var = role_dir = None
     for _, key, val in header_keys:
@@ -241,14 +253,10 @@ def normalize_scope_path(raw: str) -> tuple[bool, str | None, str | None]:
     tok, is_new = raw.strip(), False
     if nm := NEW_PREFIX_RE.match(tok): is_new, tok = True, nm.group(1).strip()
     if not tok: return is_new, None, "empty path"
-    if tok.startswith("~") or ABS_PATH_RE.match(tok): return is_new, None, f"absolute path '{tok}' is forbidden"
-    if GLOB_CHAR_RE.search(tok): return is_new, None, f"wildcard/glob path '{tok}' is forbidden"
-    norm = re.sub(r"^(?:\./)+", "", tok).rstrip("/")
-    if not norm or norm == ".": return is_new, None, f"repository root '{tok}' is forbidden"
-    if any(p in {"", ".", ".."} for p in norm.split("/")): return is_new, None, f"invalid path traversal or segment in '{tok}'"
-    return is_new, norm, None
+    path, error = relative_path(tok)
+    return is_new, path, error
 
-_git = lambda repo, env, *args: subprocess.run(["git", "-C", repo, *args], env=env, capture_output=True, text=True)
+_git = lambda repo, env, *args: subprocess.run(["git", "-C", repo, *args], env=env, capture_output=True, encoding="utf-8", errors="replace")
 
 def validate_code_scope_paths(scope_sec, scope_vals, ba_vals, ph_lines, repo, base_ref, violations) -> str | None:
     if scope_sec is None: return None
@@ -285,7 +293,7 @@ def validate_code_scope_paths(scope_sec, scope_vals, ba_vals, ph_lines, repo, ba
         if wb_ln in ph_lines or PLACEHOLDER_RE.search(wb_val): return None
         if not wb_val.strip(): violations.append(f"line {wb_ln}: '- Worktree Base:' must name a concrete Git ref (not fenced-only or empty)"); return None
         eff_base = wb_val.strip()
-    env = {k: v for k, v in os.environ.items() if k not in GIT_OVERRIDE_VARS}
+    env = git_env()
     if (top := _git(repo, env, "rev-parse", "--show-toplevel")).returncode != 0 or not top.stdout.strip():
         return f"cannot resolve Git repository '{repo}': {top.stderr.strip() or f'not a Git repository: {repo}'}"
     repo_root = top.stdout.strip()
@@ -294,6 +302,7 @@ def validate_code_scope_paths(scope_sec, scope_vals, ba_vals, ph_lines, repo, ba
     commit = rev.stdout.strip()
     exists_at = lambda p: _git(repo_root, env, "cat-file", "-e", f"{commit}:{p}").returncode == 0
     for ln, lbl, is_new, norm in to_check:
+        norm = git_path(norm, exists_at)
         exists = exists_at(norm)
         if is_new:
             top_seg = norm.split("/", 1)[0]
@@ -338,12 +347,12 @@ def validate_brief(text: str, *, visual: bool = False, repo: str | None = None, 
         if r_val and not PLACEHOLDER_RE.search(r_val):
             if role_var is None: bad(r_ln, f"invalid 'Role instruction:' (expected 'Read <skill-dir>/docs/roles/{spec.role_file} first.')")
             elif role_var != variant: bad(r_ln, f"cross-variant 'Role instruction:' points to {VARIANTS[role_var].role_file}, expected {spec.role_file}")
-            elif role_dir and not ABS_PATH_RE.match(role_dir): bad(r_ln, "'Role instruction:' must use an absolute skill directory path")
+            elif role_dir and not skill_path(role_dir): bad(r_ln, "'Role instruction:' must use an absolute skill directory path")
     if "Skill dir" in seen_hdr:
         s_ln, s_val = seen_hdr["Skill dir"][0]
         if s_val and not PLACEHOLDER_RE.search(s_val):
-            if not ABS_PATH_RE.match(s_val): bad(s_ln, "'Skill dir:' must be an absolute path")
-            elif role_dir and not PLACEHOLDER_RE.search(role_dir) and role_dir.rstrip("/\\") != s_val.rstrip("/\\"): bad(s_ln, "'Skill dir:' does not match skill directory in 'Role instruction:'")
+            if not skill_path(s_val): bad(s_ln, "'Skill dir:' must be an absolute path")
+            elif role_dir and not PLACEHOLDER_RE.search(role_dir) and skill_path(role_dir) != skill_path(s_val): bad(s_ln, "'Skill dir:' does not match skill directory in 'Role instruction:'")
 
     ba_vals = validate_labeled_items(base_auth, spec.base_auth, "'Base and Authorization:'", variant, ALL_BASE_AUTH, violations, "Base and Authorization" in seen_hdr) if spec.base_auth else {}
     if not spec.base_auth: violations.extend(f"line {it.line_no}: cross-variant item under 'Base and Authorization:' forbidden in {variant} brief" for it in base_auth)
@@ -364,11 +373,21 @@ def validate_brief(text: str, *, visual: bool = False, repo: str | None = None, 
         else:
             vals = validate_labeled_items(sec.items, sec_spec, f"'## {sec.name}'", variant, known_cross, violations, check_missing=not is_dup)
             if not is_dup: sec_vals[sec.name] = vals
-    violations.extend(f"missing: required section '## {r}'" for r in spec.sections if r not in seen_secs)
+    violations.extend(f"missing: required section '## {r}'" for r, rule in spec.sections.items() if not rule.optional_section and r not in seen_secs)
 
     git_error: str | None = None
     if variant == "code":
         models, scope = sec_vals.get("Subagent Models", {}), sec_vals.get("Scope", {})
+        direct = sec_vals.get("Gates", {}).get("Direct Final Gate")
+        if direct and (direct[2] or direct[1] not in {"local-cache", "loopback", "docker"}):
+            bad(direct[0], "invalid '- Direct Final Gate:' (expected local-cache, loopback or docker on one line)")
+        elif direct and "Gate Runner" in models:
+            bad(models["Gate Runner"][0], "'- Gate Runner:' conflicts with '- Direct Final Gate:'")
+        if not direct and "Gate Runner" not in models and "Subagent Models" in seen_secs:
+            violations.append("missing: required item '- Gate Runner:' in '## Subagent Models'")
+        if deps := sec_vals.get("Environment", {}).get("Worktree Dependencies"):
+            if deps[1].lower() in ROUTE_PLACEHOLDERS or not deps[1]:
+                bad(deps[0], "'- Worktree Dependencies:' requires an approved source and preparation method")
         git_error = validate_code_scope_paths(seen_secs.get("Scope"), scope, ba_vals, ph_lines, repo, base_ref, violations)
         has_tickets, has_joint, ticket_nums, single_issue = "Tickets" in seen_hdr, "Joint Delivery" in ba_vals, None, None
         if "Ticket" in seen_hdr:
@@ -393,8 +412,11 @@ def validate_brief(text: str, *, visual: bool = False, repo: str | None = None, 
                 jd_nums = [int(jdm.group(1)), int(jdm.group(2))] if jdm else []
                 if not jdm or jd_nums[0] == jd_nums[1]: bad(jd_ln, "invalid '- Joint Delivery:' value (expected '#a, #b (authorized batch policy)')")
                 elif ticket_nums and set(jd_nums) != set(ticket_nums): bad(jd_ln, "'- Joint Delivery:' Ticket numbers must match 'Tickets:'")
+        if migration := ba_vals.get("Migration Authorization"):
+            if migration[1] != "allowed":
+                bad(migration[0], "invalid '- Migration Authorization:' value (expected 'allowed')")
         if has_tickets or has_joint:
-            for lbl, src in (("Investigation Scope", scope), ("Test-infra Ticket", ba_vals), ("Visual Baseline", scope)):
+            for lbl, src in (("Investigation Scope", scope), ("Test-infra Ticket", ba_vals), ("Migration Authorization", ba_vals), ("Visual Baseline", scope)):
                 if lbl in src: bad(src[lbl][0], f"'- {lbl}:' is incompatible with co-dispatch")
         if rm := models.get("Review Mode"):
             rm_ln, rm_val, rm_cont = rm
@@ -419,6 +441,8 @@ def validate_brief(text: str, *, visual: bool = False, repo: str | None = None, 
     return variant, violations, warnings, git_error
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace", newline="\n")
     ap = BriefArgParser(prog="check-brief.py", usage="check-brief.py [--visual] [--repo <dir>] [--base <ref>] [file]", allow_abbrev=False)
     ap.add_argument("--visual", action="store_true", help="require both Viewer routes in a Code Train Brief")
     ap.add_argument("--repo", default=None, help="verify Code Train scope paths against this Git repository")
