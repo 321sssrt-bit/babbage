@@ -40,7 +40,9 @@ failures introduced by the rebase put the attempt under the repair rules below. 
 first wave. If missing, get user confirmation before creating it from the remote default branch and pushing it.
 
 - Start each child Ticket's worktree from `origin/<integration-branch>` and target that branch in the PR.
-  Keep PRs small and retain dual review, budget checks and the shared release rules (see
+  Keep PRs small and retain dual review, budget checks,
+  [Targeted Gate Selection](dispatch-reference.md#targeted-gate-selection) (minimal targeted child gates by impact
+  area; full PR gate for batch integration test Tickets) and the shared release rules (see
   [Partial Visual Tickets](#partial-visual-tickets) for qualifying visual child PRs). Use the Ticket selection
   rules in the [Babbage skill](../SKILL.md) for dependencies within the batch.
 - Every one or two waves, or after substantial default-branch changes, merge the default branch into the
@@ -80,10 +82,10 @@ first wave. If missing, get user confirmation before creating it from the remote
   `pull_request_create` only from a thread checked out on the verified Integration Branch at the reviewed SHA;
   otherwise push the branch, open with an explicit head via `gh pr create --head <integration-branch> --base <default>`
   (or REST `POST repos/<owner>/<repo>/pulls`), and link it with `link_pull_request`. Follow the
-  [PR Budget](pr-budget.md) rules for the batch and unreviewed changes. Run the final
-  closeout gate and any batch-wide visual review via
-  local `delegate_task` with `isolation: "worktree"`, starting each prompt with its role instruction and the
-  `Skill dir:` line. Pass each a `title` under [Thread Titles](thread-titles.md). If history was
+  [PR Budget](pr-budget.md) rules for the batch and unreviewed changes. Run the final closeout gate (the full
+  repository PR gate exception under [Targeted Gate Selection](dispatch-reference.md#targeted-gate-selection)) and any
+  batch-wide visual review via local `delegate_task` with `isolation: "worktree"`, starting each prompt with its role
+  instruction and the `Skill dir:` line. Pass each a `title` under [Thread Titles](thread-titles.md). If history was
   rewritten, verify all four range-diff endpoints. In its body, write one `Closes #<n>` line for each child
   Ticket whose PR merged into the Integration Branch and remains on it. Get user release pinned to the final
   head before merging (following [Partial Visual Tickets](#partial-visual-tickets) for unified full-page visual
@@ -147,7 +149,10 @@ Integration Branch closeout PR (subject to all non-visual release gates in [Rele
 ## Failures and Exceptions
 
 1. **Code or test failure.** Inspect failing check logs via `ci_logs` (plus `/check-runs/<id>/annotations` via GitHub
-   REST when non-green) and send the original Train a summary for repair and revalidation.
+   REST when non-green) and send the original Train a summary for repair and revalidation. For confirmed pre-existing
+   test baseline failures unrelated to the current diff, follow
+   [Baseline Failure Isolation](pr-closeout-exceptions.md#baseline-failure-isolation) (required remote branch-protection
+   checks still block merge).
 2. **Confirmed remote infrastructure flake.** Tower calls `ci_rerun` once. If it still fails, halt automatic
    processing and hand the Evidence to the user.
 3. **Local final gate exception.** Allow it only if there is clearly no corresponding required check, or

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -170,14 +171,41 @@ class RuntimeTests(unittest.TestCase):
     def test_budget_assets_and_tests(self):
         commit = self.repo.commit
         commit("c3", {"presets/items.json": '{"k":1}\n' * 500, "LICENSE-GPL-3.0.txt": "GNU GPL v3\n" * 650})
-        self.budget("c3-nec-warn", self.base, "HEAD", 1, ("VERDICT=OVER_1000_NECESSITY_CHECK ",))
-        self.budget("c3-nec-ok", self.base, "HEAD", 0, ("VERDICT=PASS_NECESSARY_1000 SCORE_CAP=8/10 ", " asset_data=1150 "), ("--mode", "enforce", "--confirm-necessary"))
+        self.budget("c3-asset-green", self.base, "HEAD", 0, ("VERDICT=PASS SCORE_CAP=10/10 ", " asset_data=1150 "))
+        commit("c3b", {"presets/more.json": '{"k":2}\n' * 400})
+        self.budget("c3b-asset-orange", self.base, "HEAD", 1, ("VERDICT=AUDIT_LARGE_TOWER_REVIEW SCORE_CAP=10/10 ", " asset_data=1550 ", " BLOCKS=AUDIT_LARGE_TOWER_REVIEW "))
         c4_sha = commit("c4", {"src/license.ts": "export const c = true;\n" * 650, "data.csv": "a,b\n" * 400}, rm=("presets", "LICENSE-GPL-3.0.txt"))
-        self.budget("c4-license-ts", self.base, "HEAD", 2, ("VERDICT=OVER_1000_MUST_SPLIT ", " code_add=650 ", " asset_data=400 "), ("--mode", "enforce", "--confirm-necessary"))
-        c4b_sha = commit("c4b-giant-test", {"tests/giant_suite.py": "def test_x(): assert True\n" * 1001})
-        self.budget("c4b-giant-test", c4_sha, "HEAD", 2, ("VERDICT=OVER_1000_MUST_SPLIT ",), ("--mode", "enforce", "--allow-tests", "--confirm-necessary"))
+        self.budget("c4-license-ts-yellow", self.base, "HEAD", 0, ("VERDICT=AUDIT_ELASTIC_500_1500 SCORE_CAP=10/10 ", " code_add=650 ", " asset_data=400 "))
+        c4b_sha = commit("c4b-giant-test", {"tests/giant_suite.py": "def test_x(): assert True\n" * 1501})
+        self.budget("c4b-giant-test-orange", c4_sha, "HEAD", 1, ("VERDICT=AUDIT_LARGE_TOWER_REVIEW SCORE_CAP=10/10 ", " BLOCKS=AUDIT_LARGE_TOWER_REVIEW "), ("--mode", "enforce", "--allow-tests"))
         commit("c4c-trim-test", {"tests/giant_suite.py": "def test_keep(): assert True\n"})
-        self.budget("c4c-trim-test", c4b_sha, "HEAD", 0, ("VERDICT=PASS ",))
+        self.budget("c4c-trim-test", c4b_sha, "HEAD", 0, ("VERDICT=PASS SCORE_CAP=10/10 ", " test_budget=1 "))
+
+    def test_budget_renames(self):
+        commit, git = self.repo.commit, self.repo.git
+        seed = commit("r0", {
+            "src/move_code.ts": "export const k = 1;\n" * 1600,
+            "src/move_rust.rs": ("pub fn f() -> i32 { 1 }\n" * 300) + "#[cfg(test)]\nmod t {\n" + ("    #[test] fn a() {}\n" * 300) + "}\n",
+            "tests/move_test.test.ts": "assert(true);\n" * 500,
+        })
+        (self.repo.path / "src/moved").mkdir(parents=True, exist_ok=True)
+        (self.repo.path / "tests/moved").mkdir(parents=True, exist_ok=True)
+        git("mv", "src/move_code.ts", "src/moved/move_code.ts")
+        git("mv", "src/move_rust.rs", "src/moved/move_rust.rs")
+        git("mv", "tests/move_test.test.ts", "tests/moved/move_test.test.ts")
+        pure = commit("r1-pure", {})
+        self.budget("pure-renames-zero", seed, pure, 0,
+                    ("VERDICT=PASS SCORE_CAP=10/10 ", " non_lock=0 ", " code_budget=0 test_budget=0 ", " code_files=0 test_files=0 "))
+        git("mv", "src/moved/move_code.ts", "tests/moved/from_code.test.ts")
+        moved_test = (self.repo.path / "tests/moved/from_code.test.ts").read_text(encoding="utf-8") + "assert(1);\n"
+        git("mv", "src/moved/move_rust.rs", "src/moved/edited_rust.rs")
+        edited_rust = (self.repo.path / "src/moved/edited_rust.rs").read_text(encoding="utf-8").replace(
+            "pub fn f() -> i32 { 1 }\n", "pub fn f() -> i32 { 2 }\n", 1
+        ).replace("    #[test] fn a() {}\n", "    #[test] fn a() { assert!(true); }\n", 1)
+        commit("r2-mod-rename", {"tests/moved/from_code.test.ts": moved_test, "src/moved/edited_rust.rs": edited_rust})
+        self.budget("modified-renames", pure, "HEAD", 0,
+                    ("VERDICT=PASS SCORE_CAP=10/10 ", " code_add=1 code_del=1 test_add=2 test_del=1 inline_test_add=1 ",
+                     " code_files=1 test_files=1 "))
 
     def test_budget_file_count(self):
         commit, wide_base = self.repo.commit, self.base
@@ -186,7 +214,7 @@ class RuntimeTests(unittest.TestCase):
         commit("c6-500", {"src/wide/big.ts": "export const b = 1;\n" * 240})
         self.budget("c6-at-500", wide_base, "HEAD", 0, ("VERDICT=PASS ", "SCORE_CAP=10/10 ", " code_add=500 "), forbid=("WARN=",))
         commit("c6-big", {"src/wide/big.ts": "export const b = 1;\n" * 241})
-        self.budget("c6-over-500", wide_base, "HEAD", 0, ("VERDICT=WARN_500_SPLIT_CHECK SCORE_CAP=8/10 ", " code_add=501 ", "exceeds 500-line budget; run split-loss check (cap <=8/10)"), forbid=("WARN=", "6/10"),)
+        self.budget("c6-over-500", wide_base, "HEAD", 0, ("VERDICT=AUDIT_ELASTIC_500_1500 SCORE_CAP=10/10 ", " code_add=501 "), forbid=("WARN=", "8/10", "6/10"),)
 
     def test_budget_merge_base(self):
         commit, git = self.repo.commit, self.repo.git
@@ -223,71 +251,74 @@ class RuntimeTests(unittest.TestCase):
         self.budget("c7-explicit-base", cc_a1, "cc-b", 0, ("VERDICT=PASS ",), endswith=f" merge_base={cc_a1_short}")
 
     def test_budget_rewrites(self):
-        for add, delete, budget in [(0, 1300, 0), (250, 999, 999), (250, 1000, 250), (251, 1004, 1004),
-                                    (600, 450, 600), (500, 501, 501)]:
+        for add, delete, budget in [(0, 1600, 0), (250, 999, 999), (250, 1000, 250), (251, 1600, 1600),
+                                    (600, 450, 600), (500, 501, 501), (1500, 1200, 1500)]:
             base = self.repo.commit("old", {"src/a": "old\n" * delete})
             head = self.repo.commit("rewrite", {"src/a": "new\n" * add})
-            verdict = "OVER_1000_MUST_SPLIT" if budget > 1000 else "WARN_500_SPLIT_CHECK" if budget > 500 else "PASS"
-            self.budget((add, delete), base, head, 2 if budget > 1000 else 0,
-                        (f"VERDICT={verdict} ", f" non_lock={add + delete} code_add={add} code_del={delete} ", f" code_budget={budget} "))
+            verdict = "AUDIT_LARGE_TOWER_REVIEW" if budget > 1500 else "AUDIT_ELASTIC_500_1500" if budget > 500 else "PASS"
+            self.budget((add, delete), base, head, 1 if budget > 1500 else 0,
+                        (f"VERDICT={verdict} SCORE_CAP=10/10 ", f" non_lock={add + delete} code_add={add} code_del={delete} ", f" code_budget={budget} "))
         paths = ("tests/a", "a.csv", "a.snap")
         base = self.repo.commit("seed", {path: "old\n" * 1200 for path in paths})
-        for add, counts in [(0, (0, 0, 0)), (50, (50, 50, 50)), (51, (51, 1251, 1251)), (121, (1321, 1321, 1321))]:
+        for add, counts in [(0, (0, 0, 0)), (50, (50, 50, 50)), (51, (51, 1251, 1251)), (120, (120, 1320, 1320)), (121, (1200, 1321, 1321))]:
             self.repo.commit("replace", {path: "new\n" * add for path in paths})
             self.budget(add, base, "HEAD", 0, (f" test_budget={counts[0]} asset_budget={counts[1]} snapshot_budget={counts[2]} ",), ("--mode", "trial"))
+        # Net-growth precondition: large additions block, equal/shrinking rewrites and pure deletions pass.
+        tbase = self.repo.commit("t-seed", {"tests/r": "old\n" * 450})
+        for label, add, exp_b, exp_rc, exp_v, exp_cap in (
+            ("test-pure-del", 0, 0, 0, "PASS", 10),
+            ("test-shrink-rewrite", 400, 450, 0, "PASS", 10),
+            ("test-equal-rewrite", 450, 450, 0, "PASS", 10),
+            ("test-net-growth-bloat", 451, 451, 2, "TEST_BLOAT_CHECK", 5),
+        ):
+            thead = self.repo.commit(label, {"tests/r": "new\n" * add})
+            self.budget(label, tbase, thead, exp_rc,
+                        (f"VERDICT={exp_v} SCORE_CAP={exp_cap}/10 ", f" test_add={add} test_del=450 ", f" test_budget={exp_b} "),
+                        forbid=("WARN=",))
 
     def test_budget_thresholds(self):
-        migration = ("--allow-migration",)
-        ok, split, large = ("PASS", 10, 0), ("WARN_500_SPLIT_CHECK", 8, 0), ("WARN_MIGRATION_SIZE", 8, 0)
-        over, bloat, rust = ("OVER_1000_MUST_SPLIT", 4, 2), ("TEST_BLOAT_CHECK", 5, 2), ("RUST_CFG_PARSE_CHECK", 7, 1)
-        warn, quota = ("PASS", 8, 0), "WARN_TEST_QUOTA"
+        ok, yellow, orange = ("PASS", 10, 0), ("AUDIT_ELASTIC_500_1500", 10, 0), ("AUDIT_LARGE_TOWER_REVIEW", 10, 1)
+        bloat, rust, warn, quota = ("TEST_BLOAT_CHECK", 5, 2), ("RUST_CFG_PARSE_CHECK", 7, 1), ("PASS", 8, 0), "WARN_TEST_QUOTA"
         @cache
         def diff(code, tests, assets, uncertain):
             return self.repo.commit("budget", {"src/q": "c\n" * code, "tests/q": "t\n" * tests, "q.csv": "a\n" * assets,
                                                "src/q.rs": "#[cfg(test)]\nmod unclosed {\n" if uncertain else ""})
 
-        def case(code, tests, result, flags=(), warning=None, assets=0, uncertain=False):
+        def case(code, tests, result, flags=(), warning=None, assets=0, uncertain=False, blocks=None):
             label = f"{code}/{tests}/{assets}/{uncertain} {flags}"
             head = diff(code, tests, assets, uncertain)
             verdict, cap, rc = result
             tokens = [f"VERDICT={verdict} SCORE_CAP={cap}/10 "]
             if warning:
                 tokens.append(f" WARN={warning} ")
+            if blocks:
+                tokens.append(f" BLOCKS={blocks} ")
             if not uncertain:
                 tokens.extend((f" code_budget={code} ", f" hw_b={code + tests} eff_non_lock={code + tests + assets} "))
             self.budget(label, self.base, head, rc, tokens, ("--mode", "enforce", *flags), () if warning else ("WARN=",))
 
-        for flags, soft, hard in [((), 200, 350), (migration, 300, 500)]:
-            for tests, result in [(soft, ok), (soft + 1, warn), (hard, warn), (hard + 1, bloat)]:
-                case(250, tests, result, flags, quota if result == warn else None)
-            for code in (0, 40):
-                for tests, result in [(80, ok), (81, warn), (150, warn), (151, bloat)]:
-                    case(code, tests, result, flags, quota if result == warn else None)
-            case(41, 82, ok, flags)
-            case(51, 153, warn, flags, quota)
-        for code, result in [(20, ok), (500, ok), (501, split), (600, split), (1000, split), (1001, large),
-                             (1350, large), (1500, large), (1501, over), (1550, over)]:
-            case(code, 0, result, migration)
-        case(1100, 0, over)
-        case(1100, 0, over, ("--co-dispatch",))
-        case(1100, 0, ("PASS_INTEGRATION_CLOSEOUT", 10, 0), ("--integration-closeout",))
-        case(1350, 500, large, migration, quota)
-        case(1350, 501, bloat, migration, "WARN_MIGRATION_SIZE")
-        case(1350, 501, large, (*migration, "--allow-tests"))
-        case(1350, 501, rust, migration, "WARN_MIGRATION_SIZE", uncertain=True)
-        case(1500, 500, large, migration, quota)
-        case(1500, 500, over, migration, quota, assets=1)
-        case(1500, 501, over, (*migration, "--allow-tests"))
-        case(0, 1001, over, (*migration, "--allow-tests"))
-        case(350, 0, ("OVER_1000_NECESSITY_CHECK", 6, 1), migration, assets=1651)
-        case(350, 0, ("PASS_NECESSARY_1000", 8, 0), (*migration, "--confirm-necessary"), assets=1651)
-        case(350, 0, over, ("--co-dispatch", "--confirm-necessary"), assets=1651)
-        case(351, 0, over, (*migration, "--confirm-necessary"), assets=1650)
-        case(501, 201, split, (), quota)
-        case(501, 351, bloat)
-        case(100, 201, ("OVER_1000_NECESSITY_CHECK", 6, 1), (), quota, assets=700)
-        case(100, 201, ("PASS_NECESSARY_1000", 8, 0), ("--confirm-necessary",), quota, assets=700)
-        for flags in [("--integration",), (*migration, "--co-dispatch")]:
+        for tests, result in [(200, ok), (201, warn), (350, warn), (351, bloat)]:
+            case(250, tests, result, (), quota if result == warn else None)
+        for code in (0, 40):
+            for tests, result in [(80, ok), (81, warn), (150, warn), (151, bloat)]:
+                case(code, tests, result, (), quota if result == warn else None)
+        case(41, 82, ok)
+        case(51, 153, warn, (), quota)
+        for code, result in [(20, ok), (500, ok), (501, yellow), (1000, yellow), (1500, yellow), (1501, orange), (1600, orange)]:
+            case(code, 0, result, blocks="AUDIT_LARGE_TOWER_REVIEW" if result == orange else None)
+        case(400, 0, ok, assets=1100)
+        case(400, 0, orange, assets=1101, blocks="AUDIT_LARGE_TOWER_REVIEW")
+        case(501, 0, yellow, assets=999)
+        case(501, 0, orange, assets=1000, blocks="AUDIT_LARGE_TOWER_REVIEW")
+        case(501, 201, ("AUDIT_ELASTIC_500_1500", 8, 0), (), quota)
+        case(501, 351, bloat, blocks="TEST_BLOAT_CHECK")
+        case(1501, 201, ("AUDIT_LARGE_TOWER_REVIEW", 8, 1), (), quota, blocks="AUDIT_LARGE_TOWER_REVIEW")
+        case(1501, 351, bloat, blocks="TEST_BLOAT_CHECK,AUDIT_LARGE_TOWER_REVIEW")
+        case(1501, 0, rust, uncertain=True, blocks="RUST_CFG_PARSE_CHECK,AUDIT_LARGE_TOWER_REVIEW")
+        case(0, 1500, ok, ("--allow-tests",))
+        case(0, 1501, orange, ("--allow-tests",), blocks="AUDIT_LARGE_TOWER_REVIEW")
+        case(1600, 0, ("PASS_INTEGRATION_CLOSEOUT", 10, 0), ("--integration-closeout",))
+        for flags in [("--integration",), ("--allow-migration",), ("--confirm-necessary",)]:
             self.budget(flags, self.base, "HEAD", 64, (), flags, ("VERDICT=",))
 
     def test_code_gate_and_environment(self):
@@ -321,6 +352,7 @@ class RuntimeTests(unittest.TestCase):
         if os.name != "nt":
             installed = repo.path.parent / "installed"
             installed.symlink_to(skill, target_is_directory=True)
+            self.check("baseline", skill)
         self.check("baseline", installed)
         for filename, error in (("retired.old", "extra files"), ("untracked", "dirty"), ("SKILL.md", "dirty")):
             (skill / filename).write_bytes(b"changed")
@@ -335,15 +367,112 @@ class RuntimeTests(unittest.TestCase):
             skill.rename(repo.path / "moved")
             self.check("baseline", installed, rc=2, expected="baseline unverified")
 
-    def test_migration_brief(self):
+        sha256_repo = TmpGit(repo.path.parent / "sha256-repo", self.env)
+        shutil.rmtree(sha256_repo.path / ".git")
+        sha256_repo.git("init", "-q", "--object-format=sha256")
+        sha256_repo.commit("install", {"babbage/SKILL.md": "entry\n"})
+        sha256_upstream = repo.path.parent / "sha256-remote.git"
+        sha256_repo.git("clone", "-q", "--bare", ".", str(sha256_upstream))
+        sha256_repo.git("remote", "add", "origin", str(sha256_upstream))
+        self.check("baseline", sha256_repo.path / "babbage")
+        sha256_copied = repo.path.parent / "sha256-copied" / "babbage"
+        shutil.copytree(sha256_repo.path / "babbage", sha256_copied)
+        self.check("baseline", sha256_repo.path / "babbage", "--write-manifest", sha256_copied)
+        self.check("baseline", sha256_copied, expected="matches upstream")
+
+    def test_copied_baseline_manifest(self):
+        repo = self.repo
+        skill = repo.path / "babbage"
+        head = repo.commit("install", {
+            "babbage/SKILL.md": "entry\n",
+            "babbage/scripts/helper.py": "print('ok')\n",
+            "babbage/docs/中文.md": "说明\n",
+            "babbage/.gitignore": "*.old\n",
+        })
+        upstream = repo.path.parent / "remote.git"
+        repo.git("clone", "-q", "--bare", ".", str(upstream))
+        repo.git("--git-dir", str(upstream), "update-ref", "refs/remotes/origin/HEAD", "HEAD")
+        repo.git("remote", "add", "origin", "../remote.git")
+
+        self.check("baseline", skill, "--write-manifest", skill, rc=2, expected="Git repository")
+        self.assertFalse((skill / ".baseline.json").exists())
+        if os.name != "nt":
+            git_link = repo.path.parent / "git-link"
+            git_link.symlink_to(skill, target_is_directory=True)
+            self.check("baseline", skill, "--write-manifest", git_link, rc=2, expected="Git repository")
+            self.assertFalse((skill / ".baseline.json").exists())
+        other_repo = TmpGit(repo.path.parent / "other-repo", self.env)
+        other_dir = other_repo.path / "babbage"
+        shutil.copytree(skill, other_dir)
+        self.check("baseline", skill, "--write-manifest", other_dir, rc=2, expected="Git repository")
+        self.assertFalse((other_dir / ".baseline.json").exists())
+
+        copied = repo.path.parent / "copied" / "babbage"
+        shutil.copytree(skill, copied)
+        self.check("baseline", copied, rc=2, expected="missing baseline manifest")
+
+        self.check("baseline", skill, "--write-manifest", copied)
+        self.assertFalse((skill / ".baseline.json").exists())
+        manifest_path = copied / ".baseline.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["upstream_url"], str(upstream.resolve()))
+        self.assertEqual(manifest["commit"], head)
+        self.assertEqual(set(manifest["files"]), {"SKILL.md", "scripts/helper.py", "docs/中文.md", ".gitignore"})
+        self.assertEqual(manifest["files"]["SKILL.md"], hashlib.sha256((skill / "SKILL.md").read_bytes()).hexdigest())
+        self.check("baseline", copied, expected="matches upstream")
+        if os.name != "nt":
+            copied_link = repo.path.parent / "copied-link"
+            copied_link.symlink_to(copied, target_is_directory=True)
+            self.check("baseline", copied_link, expected="matches upstream")
+        self.check("baseline", skill, "--write-manifest", copied)
+
+        (copied / "SKILL.md").write_text("tampered\n", encoding="utf-8")
+        self.check("baseline", copied, rc=1, expected="modified file")
+        (copied / "SKILL.md").write_bytes((skill / "SKILL.md").read_bytes())
+
+        (copied / "scripts/helper.py").unlink()
+        self.check("baseline", copied, rc=1, expected="missing files")
+        (copied / "scripts/helper.py").write_bytes((skill / "scripts/helper.py").read_bytes())
+
+        for extra_rel in ("extra.txt", "docs/.baseline.json"):
+            extra_file = copied / extra_rel
+            extra_file.write_text("junk", encoding="utf-8")
+            self.check("baseline", copied, rc=1, expected="extra files")
+            extra_file.unlink()
+
+        if os.name != "nt":
+            rogue_link = copied / "rogue-link"
+            rogue_link.symlink_to(copied / "SKILL.md")
+            self.check("baseline", copied, rc=1, expected="symlink")
+            rogue_link.unlink()
+
+        valid_manifest = manifest_path.read_bytes()
+        for bad_text in (
+            "{not-json",
+            json.dumps({**manifest, "commit": "short"}),
+            json.dumps({**manifest, "upstream_url": "--upload-pack=evil"}),
+            json.dumps({**manifest, "files": {**manifest["files"], "../escape": "0" * 64}}),
+            json.dumps({**manifest, "files": {**manifest["files"], ".baseline.json": "0" * 64}}),
+        ):
+            manifest_path.write_text(bad_text, encoding="utf-8")
+            self.check("baseline", copied, rc=2, expected="baseline unverified")
+        manifest_path.write_bytes(valid_manifest)
+        self.check("baseline", copied)
+
+        repo.commit("advance", {"babbage/new.md": "v2\n"})
+        repo.git("push", "-q", "origin", "HEAD")
+        self.check("baseline", copied, rc=1, expected="manifest commit")
+        self.check("baseline", skill, "--write-manifest", copied, rc=1, expected="missing files")
+
+        upstream.rename(repo.path.parent / "remote-offline.git")
+        self.check("baseline", copied, rc=2, expected="baseline unverified")
+        (copied / "SKILL.md").write_text("tampered-offline\n", encoding="utf-8")
+        self.check("baseline", copied, rc=1, expected="modified file")
+
+    def test_migration_brief_removed(self):
         args = ("brief", "--repo", ".", "--base", "HEAD")
         body = _code_brief(header_extra="- Migration Authorization: allowed\n", scope="- Allowed Files: src/\n- Required Reads: none")
-        self.check(*args, text=body)
-        self.check(*args, text=body.replace("allowed", "no"), rc=1, expected="invalid '- Migration Authorization:'")
-        joint = body.replace("#170 |", "#170+#171 |").replace("Ticket: https", "Tickets: https").replace(
-            "issues/170\n", "issues/170, https://github.com/org/repo/issues/171\n").replace(
-            "- Migration", "- Joint Delivery: #170, #171 (authorized batch policy)\n- Migration")
-        self.check(*args, text=joint, rc=1, expected="'- Migration Authorization:' is incompatible with co-dispatch")
+        self.check(*args, text=body, rc=1, expected="unexpected item '- Migration Authorization:'")
 
     def test_utf8_output(self):
         self.env["PYTHONIOENCODING"] = "cp1252"
@@ -447,17 +576,17 @@ class RuntimeTests(unittest.TestCase):
         other = TmpGit(self.repo.path.parent / "other", self.env)
         other.commit("base", {"other": "clean"})
         other.commit("small", {"other": "edit"})
-        self.repo.commit("target", {"config": "gh" + "p_" + "A1b2C3d4" * 4 + "Zz9Y\n", "big": "x\n" * 1001})
+        self.repo.commit("target", {"config": "gh" + "p_" + "A1b2C3d4" * 4 + "Zz9Y\n", "big": "x\n" * 1501})
         self.env.update(GIT_DIR=str(other.path / ".git"), GIT_WORK_TREE=str(other.path))
-        self.check("pr-budget", "--repo", ".", "--mode", "enforce", "HEAD~1", rc=2, expected="code_add=1002")
+        self.check("pr-budget", "--repo", ".", "--mode", "enforce", "HEAD~1", rc=1, expected="code_add=1502")
         self.check("outbound", "--repo", ".", "--diff", "HEAD~1", rc=1, expected="token:config:")
 
-    def test_joint_test_exemption(self):
-        flags = ("--co-dispatch", "--allow-tests", self.base, "HEAD")
-        self.check("pr-budget", *flags, rc=64, expected="--allow-tests")
-        self.check("closeout", "--repo", ".", "--base-name", "main", "--skip-gh", "--reviewed-sha", self.base,
-                   "--allow", "src", "--exclude", "none", "--ticket", "1", "--ticket", "2", *flags,
-                   rc=64, expected="--allow-tests")
+    def test_co_dispatch_rejected(self):
+        self.check("pr-budget", "--co-dispatch", self.base, "HEAD", rc=64, expected="--co-dispatch")
+        closeout = ("closeout", "--repo", ".", "--base-name", "main", "--skip-gh", "--reviewed-sha", self.base,
+                    "--allow", "src", "--exclude", "none", "--ticket", "1", "--ticket", "2")
+        self.check(*closeout, "--co-dispatch", self.base, "HEAD", rc=64, expected="--co-dispatch")
+        self.check(*closeout, self.base, "HEAD", rc=64, expected="wrong Ticket count")
 
     def test_closeout_pr(self):
         head = self.repo.commit("change", {"src/ui/a": "keep\n"})
@@ -491,8 +620,6 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
         one, two = ("--ticket", "1"), ("--ticket", "2")
         check("Closes #1", [1], *one)
-        check("Closes #2\r\nCloses #1", [1, 2], "--co-dispatch", *one, *two)
-        check("Closes #1\nCloses #1", [1, 2], "--co-dispatch", *one, *two, rc=1)
         check("Closes #1", [1], *one, owner="other", rc=1)
         check("Refs #1", [], "--integration-child", *one)
         check("Refs #1\nFixes: org/repo#8", [], "--integration-child", *one, rc=1)
@@ -510,11 +637,11 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         check("", [], "--deletion-only", "--sweep-base", head, base=advanced, rc=1)
 
         self.repo.git("config", "diff.relative", "true")
-        large = self.repo.commit("large", {"src/big": "x\n" * 1001})
+        large = self.repo.commit("large", {"src/big": "x\n" * 1501})
         self.check("pr-budget", "--repo", "src/ui", "--mode", "enforce", advanced, large,
-                   rc=2, expected="code_add=1001")
+                   rc=1, expected="code_add=1501")
         out = check("Closes #1", [1], *one, repo="src/ui", base=advanced, tip=large, rc=1)
-        self.assertIn(b"code_add=1001", out)
+        self.assertIn(b"code_add=1501", out)
 
     def test_closeout_local(self):
         args = ("closeout", "--repo", ".", "--base-name", "main", "--skip-gh", "--allow", "src",
@@ -535,29 +662,32 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         run("--post-review", "r2-closeout", head, extra, "approved and rechecked")
         run("--post-review", "unapproved", head, extra, "none", rc=1, expected="unknown post-review")
         for mode in ("--ticketless", "--deletion-only"):
-            self.check(*args[:-2], "--reviewed-sha", extra, self.base, extra, mode, "--allow-migration",
+            self.check(*args[:-2], "--reviewed-sha", extra, self.base, extra, mode, "--allow-tests",
                        rc=64, expected="incompatible delivery")
+        for removed in ("--allow-migration", "--confirm-necessary"):
+            self.check(*args, "--reviewed-sha", extra, self.base, extra, removed, rc=64, expected="usage error")
+        for bad_ruling in ("OVER_1000_MUST_SPLIT", "OVER_1000_NECESSITY_CHECK", "AUDIT_ELASTIC_500_1500", "TEST_BLOAT_CHECK"):
+            run("--budget-ruling", bad_ruling, self.base, extra, anchor=extra, rc=64, expected="ineligible")
         rust = self.repo.commit("ambiguous", {"src/q.rs": "#[cfg(test)]\nmod unclosed {\n"})
         run("--budget-ruling", "RUST_CFG_PARSE_CHECK", self.base, rust, anchor=rust, expected="Board ruling applied")
-        large = self.repo.commit("oversized", {"src/big": "x\n" * 1200}, rm=("src/q.rs",))
-        ruling = ("--budget-ruling", "OVER_1000_MUST_SPLIT", self.base)
+        yellow = self.repo.commit("elastic", {"src/big": "x\n" * 1200}, rm=("src/q.rs",))
+        run(anchor=yellow, expected="AUDIT_ELASTIC_500_1500")
+        ruling = ("--budget-ruling", "AUDIT_LARGE_TOWER_REVIEW", self.base)
+        run(*ruling, yellow, anchor=yellow, rc=1, expected="does not match current verdict")
+        large = self.repo.commit("oversized", {"src/big": "x\n" * 1600})
         run(anchor=large, rc=1, expected="pr-budget rejected")
         run(*ruling, rust, anchor=large, rc=1, expected="does not cover")
         run(*ruling, large, anchor=large, expected="Board ruling applied")
-        run(*ruling, large, "--co-dispatch", "--ticket", "2", anchor=large, rc=64, expected="ineligible")
-        mixed = self.repo.commit("quota", {"src/big": "x\n" * 700, "src/tests/t": "t\n" * 400})
-        run(*ruling, mixed, anchor=mixed, rc=1, expected="BLOCKS=TEST_BLOAT_CHECK,OVER_1000_MUST_SPLIT")
-        need = ("--budget-ruling", "OVER_1000_NECESSITY_CHECK", self.base)
+        run(*ruling, large, "--integration-closeout", anchor=large, rc=64, expected="ineligible")
+        mixed = self.repo.commit("quota", {"src/big": "x\n" * 1200, "src/tests/t": "t\n" * 400})
+        run(*ruling, mixed, anchor=mixed, rc=1, expected="BLOCKS=TEST_BLOAT_CHECK,AUDIT_LARGE_TOWER_REVIEW")
         rust_rule = ("--budget-ruling", "RUST_CFG_PARSE_CHECK", self.base)
-        both = self.repo.commit("compound", {"src/q.rs": "#[cfg(test)]\nmod unclosed {\n", "src/a.snap": "s\n" * 1100},
+        both = self.repo.commit("compound", {"src/q.rs": "#[cfg(test)]\nmod unclosed {\n", "src/a.snap": "s\n" * 1600},
                                 rm=("src/tests/t", "src/big"))
         run(*rust_rule, both, anchor=both, rc=1, expected="pr-budget rejected")
-        run(*need, both, anchor=both, rc=1, expected="pr-budget rejected")
-        run(*rust_rule, rust, *need, both, anchor=both, rc=1, expected="does not cover")
-        run(*rust_rule, both, *need, both, anchor=both, expected="Board ruling applied")
-        split = self.repo.commit("split", {"src/big": "x\n" * 1100}, rm=("src/a.snap",))
-        run(*ruling, split, anchor=split, rc=1, expected="pr-budget rejected")
-        run(*ruling, split, *rust_rule, split, anchor=split, expected="Board ruling applied")
+        run(*ruling, both, anchor=both, rc=1, expected="pr-budget rejected")
+        run(*rust_rule, rust, *ruling, both, anchor=both, rc=1, expected="does not cover")
+        run(*rust_rule, both, *ruling, both, anchor=both, expected="Board ruling applied")
         leak = self.repo.commit("local", {"src/config": "gh" + "p_" + "A1b2C3d4" * 4 + "Zz9Y"})
         run(*ruling, leak, anchor=leak, rc=1, expected="outbound rejected")
 
@@ -737,20 +867,9 @@ class HandoverTests(unittest.TestCase):
         for cmd in (self.event(7, "2"), read, self.write):
             self.cli(cmd, error="malformed row")
 
-    def test_migration_handover(self):
-        item = self.state["In-Flight Board"][0]
-        item["Migration Authorization"] = "allowed"
-        self.cli(self.write, error="Migration Authorization")
-        del item["Co-dispatch Overlap"], item["Member Ticket State"]
-        for bad in ("none", "#10, #11", "n/a", "ticketless", "#01"):
-            item["Ticket"] = bad
-            self.cli(self.write, error="Migration Authorization")
-        item["Ticket"] = "#10"
-        self.state["In-Flight Board"].append({**item, "Train": "other", "Ticket": "org/repo#11"})
-        for n, inactive in enumerate((None, "none"), 2):
-            self.state["In-Flight Board"].append({**item, "Train": f"train-{n}", "Ticket": "none", "Migration Authorization": inactive})
-        path = Path(json.loads(self.cli(self.write))["path"])
-        self.assertEqual(json.loads(path.read_bytes())["In-Flight Board"][0]["Migration Authorization"], "allowed")
+    def test_migration_handover_removed(self):
+        self.state["In-Flight Board"][0]["Migration Authorization"] = "allowed"
+        self.cli(self.write, error="Board[0] keys")
 
     def test_pointer_and_integrity(self):
         pointer = self.cli((*self.write, "--print-pointer"))
@@ -829,8 +948,7 @@ class HandoverTests(unittest.TestCase):
         self.state[key] = [legacy]
         # Rebuild the legacy v1 envelope independently of the current writer.
         snap = json.loads(path.read_bytes())
-        old_item = {**snap["In-Flight Board"][0], "Ticket": "#10, #11", "Migration Authorization": "allowed"}
-        del old_item["Co-dispatch Overlap"], old_item["Member Ticket State"]
+        old_item = {**snap["In-Flight Board"][0], "Ticket": "#10, #11"}
         snap["In-Flight Board"] = self.state["In-Flight Board"] = [old_item]
         snap[key] = [legacy]
         del snap["sha256"]

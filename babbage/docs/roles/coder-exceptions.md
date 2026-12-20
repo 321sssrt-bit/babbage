@@ -3,7 +3,7 @@
 On-demand exception reference for [Coder Role](coder.md). Read only when hitting a scope expansion, visible-change
 upgrade, batch-test production defect, delegate failure, Brief amendment, degraded-single review, finding rejection,
 review deadlock, repeated gate failure, post-gate behavior change, `[Tower Closeout Approval]`, conflicting/bundled
-Ticket, `- Direct Final Gate:` or controlled Co-dispatch / De-bundle.
+Ticket or `- Direct Final Gate:`.
 
 ## Scope Expansion and Visible Changes
 
@@ -16,9 +16,10 @@ Triggered from [Coder Boundaries](coder.md#boundaries), item 1:
   change is not already authorized by the Track or Dispatch Brief. On approval, switch to the visual workflow,
   using the approved capture inputs and the Viewer slots under
   [Single-Slot Brief Amendment](#single-slot-brief-amendment) if they are missing.
-- **High-impact expansion.** If an approved expansion reaches backend code, databases or migrations, API
-  contracts, shared schemas, public snapshots or generated artifacts, gateways, or deploy or build configuration,
-  use the full repository PR gate as the Final Gate.
+- **Gate impact expansion.** When an approved scope expansion reaches additional packages, modules or build/contract
+  files, update the Final Gate under the scope-expansion rule in
+  [Targeted Gate Selection](../dispatch-reference.md#targeted-gate-selection) rather than mechanically switching to the
+  full repository PR gate.
 - **Isolated resources.** Use only the added isolated resources specified in Tower's approval.
 - **Batch integration test Tickets.** Verify seams in allowed test files only; freeze and report prerequisite
   production defects without editing their production code.
@@ -63,8 +64,9 @@ a substantive review consume no review round. Resume the same slot, round, findi
 With `- Direct Final Gate:` under `## Gates`, the Code Train runs even long gates directly in its own worktree
 without a delegate. A missing route alone never authorizes direct execution. Follow the full
 [Gate Runner procedure and report](gate-runner.md). Verify the pinned final HEAD and clean worktree first.
-Stop on any verification failure. Run commands in order with only assigned isolated resources, report every
-exit code and the last 30 lines of each failure, and shut down all processes you started even on failure.
+Stop on any verification failure. Run only the Brief's ordered commands (plus any Tower-approved gate amendment) with
+only assigned isolated resources — never silently upgrade a targeted gate to a full-repository heavy or slow suite —
+report every exit code and the last 30 lines of each failure, and shut down all processes you started even on failure.
 
 ## Review and Gate Escalations
 
@@ -74,9 +76,9 @@ Triggered from [Coder Boundaries](coder.md#boundaries), item 3, [Review](coder.m
 - **Round scope and degraded mode.** Regular review rounds count across rebases, Lightweight Checks and Handovers.
   Under explicit `Review Mode: degraded-single`, dispatch one reviewer from a different Model Family than the Train.
 - **Workaround limits and Rejection List items.** Avoid adding locks, caches, helpers or config merely to pass review
-  (prefer stripping one-off tests or trimming oversized changes). Retain an in-scope `[Excessive Defense]` only when
-  an external input or real trigger justifies it, and log retained defenses, skipped scope/fallback `[Suggestion]`s
-  and `In scope: no` items in the Rejection List with reasons.
+  (strip one-off tests or out-of-scope additions; never line-golf readability or drop contract tests). Retain an
+  in-scope `[Excessive Defense]` only when an external input or real trigger justifies it, and log retained defenses,
+  skipped scope/fallback `[Suggestion]`s and `In scope: no` items in the Rejection List with reasons.
 - **Freeze and report.** When a Boundary 3 freeze applies, freeze the diff and report outstanding findings, the
   final error lines and your rebuttal or ruled-out hypotheses to Tower per
   [Common Role Discipline](common-discipline.md#top-level-trains). Add any finding still open after R2 to the
@@ -85,8 +87,9 @@ Triggered from [Coder Boundaries](coder.md#boundaries), item 3, [Review](coder.m
   or a contract after only one review round, use the remaining round for an incremental review by the original
   review routes.
 - **`[Tower Closeout Approval]`.** Apply the approved [R2 closeout fix](../pr-closeout-exceptions.md#r2-closeout-fix).
-  Check the line count, pass the Iteration Check and commit. Send the prescribed `R2-closeout` recheck and record
-  the score. Freeze and hand back to the user if a blocker remains open or any route scores ≤ 6/10.
+  Verify the diff stays within the approved deterministic, in-scope mechanical fix, pass the Iteration Check and
+  commit. Send the prescribed `R2-closeout` recheck and record the score. Freeze and report to Tower if a blocker
+  remains open or any route scores ≤ 6/10.
 
 ## Conflicting or Bundled Tickets
 
@@ -102,36 +105,13 @@ Triggered from [Coder Boundaries](coder.md#boundaries), item 4:
 - **Acceptance conflict or discrepancy.** When acceptance criteria conflict with observed behavior or a blocker
   comment identifies a discrepancy, report the conflict and your recommendation to Tower.
 - **Reviewer `[Ticket Flaw]` or R1 split-Ticket block.** On any Reviewer `[Ticket Flaw]`, freeze immediately and report
-  verbatim to Tower for user escalation without starting R2. On an R1 split-Ticket block naming two separately
-  acceptable outcomes: drop any outcome outside the Ticket and continue; if the diff forms a single cohesive
-  engineering closure (or is covered by explicit user single-delivery authorization), or if the Ticket itself bundles
-  both outcomes or is wrong, freeze the diff and report to Tower without cutting criteria or starting R2.
-- **Resuming.** Resume after Tower sends its engineering ruling (such as an evidence-backed
-  [Split-Ticket Overrule](../pr-closeout-exceptions.md#split-ticket-overrule)) or relays the user's decision (including
-  a user-approved [Supersede](../pr-closeout-exceptions.md#supersede)). Share that ruling with Review, and preserve the
-  original review report verbatim when a split-Ticket block is overruled.
-
-## Joint Co-dispatch Execution
-
-Triggered when the Dispatch Brief uses `Tickets:` (2 unique Issue URLs) with `- Joint Delivery:` under
-[Dispatch Brief Template](../ticket-template.md#code-train):
-
-- **Joint execution.** Read both member Tickets via `read_issue`
-  ([Issue Reads](../dispatch-reference.md#ticket-selection-branches)), implement both in the single worktree within
-  `Allowed Files:`, and verify each Ticket's acceptance criteria separately.
-- **Review and Viewer inputs.** Pass both Issue URLs and the `- Joint Delivery:` authorization line to every
-  [Reviewer](reviewer.md) route so reviewers check each Ticket and their interaction without blocking the authorized
-  2-Ticket pairing. On a visual Co-dispatch Train, pass both Tickets' visible changes to [Viewer](viewer.md) so the
-  unified comparison montages and report list actual visible changes per Ticket.
-- **PR budget (`501–1000` vs `> 1000`).** On `WARN_500_SPLIT_CHECK` (`501–1000` lines), keep the joint diff intact and
-  record the budget output line and `Joint Delivery` pairing in [Closeout Report](coder-closeout.md#closeout-report).
-  On `OVER_1000_MUST_SPLIT` or `OVER_1000_NECESSITY_CHECK`, freeze the diff and report to Tower for silent
-  [De-bundle](../pr-closeout-exceptions.md#de-bundle) (Co-dispatch carries no `> 1000`-line exemption).
-- **Ticket links and Evidence.** Write one `Closes #<n>` line per member Ticket for a default-branch PR, or one
-  `Refs #<n>` line per member Ticket for an Integration Branch PR per [Ticket Links](../pr-ops.md#ticket-links). Group
-  concrete acceptance Evidence per Ticket in the PR body and Closeout Report.
-- **De-bundle narrow-down.** If Tower sends a single-Ticket replacement Brief dropping `#B` and retaining `#A`, strip
-  every code, test and doc change belonging solely to `#B` (never merely delete `Closes #B` or `Refs #B` while leaving
-  `#B`'s changes in the diff), pass the Iteration Check, commit and restart Review at **R1** against `#A` (after
-  [Outbound Check](../outbound.md), relink an existing PR to `#A` only via `pull_request_update`, or open the
-  single-Ticket PR via `pull_request_create` only after the fresh pass if no PR exists yet).
+  verbatim to Tower without starting R2. On an R1 split-Ticket block claiming `≥ 2` independently acceptable features:
+  drop any feature outside the Ticket and continue; if the diff is a single cohesive outcome/refactor (or covered by
+  explicit user single-delivery authorization), or if the Ticket itself bundles them or is wrong, freeze the diff and
+  report to Tower without cutting criteria or starting R2.
+- **Resuming.** Resume after Tower sends its engineering ruling (such as
+  [Split-Ticket Overrule](../pr-closeout-exceptions.md#split-ticket-overrule), pure-engineering
+  [Supersede](../pr-closeout-exceptions.md#supersede) or
+  [Baseline Failure Isolation](../pr-closeout-exceptions.md#baseline-failure-isolation)) or relays a user decision
+  (including a user-approved [Supersede](../pr-closeout-exceptions.md#supersede)). Share that ruling with Review, and
+  preserve the original review report verbatim when a split-Ticket block is overruled.

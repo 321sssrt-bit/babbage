@@ -82,14 +82,12 @@ Day to day, a delivery loop feels like this:
 
 ## Design Principles
 
-- **Small slices with practical elasticity**: every Ticket tackles one independently verifiable outcome,
-  targeting ≤350 handwritten lines at drafting and checked by a deterministic PR budget script. Indivisible
-  `501–1000`-line diffs or up to 2 overlapping same-track Tickets under **Controlled Co-dispatch** can clear via
-  Tower discretionary release after passing dual review, or silently **De-bundle** back to single-Ticket review if
-  anything fails. The [Python budget checker](babbage/docs/pr-budget.md) counts the larger side of a code
-  rewrite and preserves deletion relief. Explicitly authorized single-Ticket migrations get split review at
-  1001–1500 code lines and a 2000-line aggregate limit. Absolute test warning and blocking thresholds rise
-  from 200 and 350 to 300 and 500 additions. Ratio checks still apply.
+- **Single-outcome slices with three-band elastic audit**: every Ticket delivers one independently verifiable outcome,
+  never line-golfing readability or dropping contract tests to chase a line count. The
+  [Python budget checker](babbage/docs/pr-budget.md) uses Green (`≤500`), Yellow (`501–1500`), and Orange (`>1500`)
+  elastic audit bands that decouple line count from quality scoring (`10/10` uncapped across bands, no size-based user
+  escalation; Tower verifies Orange diffs directly), skip pure renames/moves, count `max(add, del)` with deletion relief
+  for both code and tests, and enforce test-bloat quotas only on net test growth.
 - **Play to each model's strengths**: split coding, review, visual checks, gate runs, cleanup, and exploration across
   the models best suited for each, using cross-family review to cure self-review blind spots.
 - **English internals, your language at the surface**: specs, Dispatch Briefs, subagent prompts, and review reports

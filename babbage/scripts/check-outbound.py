@@ -111,8 +111,8 @@ def build_rules(diff_mode: bool):
             ("t3-thread", re.compile(r"(?i:threadId)[\"'`]?\s*[:=]\s*[\"'`]?(?P<v>[^\s\"'`,;)}\]<>]+|$)"), None),
             ("local-host", re.compile(r"(?<![\w.-])[A-Za-z0-9][\w.-]*(?i:\.local)(?![\w-]|\.\w)"), None),
             ("gate-output", re.compile(
-                r"^[ \t>]*\[(?:TRIAL-)?PR-BUDGET\](?=.*\bVERDICT=\w[\w-]*)(?=.*\bSCORE_CAP=\d+/10\b).*"
-                r"|(?:\[(?:TRIAL-)?PR-BUDGET\][ \t]+)?\bVERDICT=\w[\w-]*[ \t]+SCORE_CAP=\d+/10\b"
+                r"^[ \t>]*\[(?:TRIAL-)?PR-BUDGET\](?=.*\bVERDICT=(?:\w[\w-]*(?=.*\bSCORE_CAP=\d+/10\b)|AUDIT_\w[\w-]*)).*"
+                r"|(?:\[(?:TRIAL-)?PR-BUDGET\][ \t]+)?\bVERDICT=(?:\w[\w-]*[ \t]+SCORE_CAP=\d+/10\b|AUDIT_\w[\w-]*.*)"
                 r"|\bSCOPE_AUDIT[ \t]+VERDICT=(?:PASS|FAIL)\b(?=.*\bchecked=\d+\b)(?=.*\bout_of_scope=\d+\b)(?=.*\bexcluded=\d+\b).*", re.ASCII), None),
         ]),
         ("token", re.compile(

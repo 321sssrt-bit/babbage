@@ -1,5 +1,8 @@
 # 授权塔台受控合车（Co-dispatch）、501–1000 行裁量放行与静默解编
 
+> **状态：已撤销。受控合车（`Co-dispatch` / `Joint Delivery`）与静默解编（`De-bundle`）机制实际未使用，
+> 且引入跨脚本、卡片、模板与规程的多票耦合分支；相关实现与规程已全部移除，回归一票一 PR。**
+
 存在核心源文件实质重叠的同轨单票若机械串行，会引发无谓的 rebase 返工与吞吐损耗，但无护栏合车又会破坏
 [ADR 0014](0014-one-outcome-per-ticket-and-supersede.md) 的拆票纪律与可逆性。
 因此局部修订 [ADR 0014](0014-one-outcome-per-ticket-and-supersede.md)：仅在已授权持续推进批次的新发车中，

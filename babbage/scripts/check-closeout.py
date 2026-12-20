@@ -40,11 +40,7 @@ def parse():
     for flag in ("--integration-child", "--integration-closeout", "--deletion-only", "--ticketless"):
         kind.add_argument(flag, action="store_true")
     p.add_argument("--sweep-base", help="actual execution base SHA for --deletion-only (defaults to PR base)")
-    budget = p.add_mutually_exclusive_group()
-    for flag in ("--co-dispatch", "--allow-migration"):
-        budget.add_argument(flag, action="store_true")
     p.add_argument("--allow-tests", action="store_true")
-    p.add_argument("--confirm-necessary", action="store_true")
     p.add_argument("--budget-ruling", action="append", default=[], nargs=3, metavar=("VERDICT", "MERGE_BASE", "HEAD"),
                    help="repeat per recorded blocking reason for the exact full SHA pair")
     p.add_argument("base")
@@ -52,22 +48,20 @@ def parse():
     a = p.parse_args()
     if not a.repo.strip() or not a.base_name.strip() or not (a.skip_gh or a.pr):
         p.error("require repo, base name and PR URL (unless offline)")
-    if a.co_dispatch and a.allow_tests:
-        p.error("--co-dispatch is incompatible with --allow-tests")
     if a.sweep_base is not None and (not a.deletion_only or not SHA.fullmatch(a.sweep_base)):
         p.error("--sweep-base requires --deletion-only and a full commit ID")
     exempt = a.deletion_only or a.ticketless
-    if (exempt or a.integration_closeout) and (a.co_dispatch or a.allow_migration or a.allow_tests or a.confirm_necessary):
+    if (exempt or a.integration_closeout) and a.allow_tests:
         p.error("incompatible delivery flags")
     count = len(a.ticket)
     if count != len(set(a.ticket)) or any(n < 1 for n in a.ticket):
         p.error("expected unique positive Ticket numbers")
-    expected = 0 if exempt else 2 if a.co_dispatch else 1
+    expected = 0 if exempt else 1
     if (a.integration_closeout and not count) or (not a.integration_closeout and count != expected):
         p.error("wrong Ticket count for delivery mode")
     eligible = {"RUST_CFG_PARSE_CHECK"}
     if count == 1 and not a.integration_closeout:
-        eligible.update(("OVER_1000_MUST_SPLIT", "OVER_1000_NECESSITY_CHECK"))
+        eligible.add("AUDIT_LARGE_TOWER_REVIEW")
     for verdict, _, _ in a.budget_ruling:
         if verdict not in eligible:
             p.error("ineligible budget ruling")
@@ -114,8 +108,7 @@ def gate(script, repo, env, *args, ruling=None):
     if ruling:
         approved = sorted(v.encode() for v, _, _ in ruling)
         match = re.match(rb"\[PR-BUDGET\] VERDICT=(\w+) .* BLOCKS=([A-Z0-9_,]+) ::", result.stdout)
-        expected = 2 if b"OVER_1000_MUST_SPLIT" in approved else 1
-        if (result.returncode == expected and match and match[1] in approved
+        if (result.returncode == 1 and match and match[1] in approved
                 and sorted(match[2].split(b",")) == approved):
             print(f"Board ruling applied: {ruling}")
             return
@@ -178,8 +171,7 @@ def main():
         print("OFFLINE --skip-gh, DO NOT RELEASE", flush=True)
     else:
         check_pr(a, base, head)
-    budget = ["--" + k.replace("_", "-") for k in ("allow_tests", "confirm_necessary", "allow_migration",
-              "co_dispatch", "integration_closeout") if getattr(a, k)]
+    budget = ["--" + k.replace("_", "-") for k in ("allow_tests", "integration_closeout") if getattr(a, k)]
     if a.deletion_only:
         if (a.sweep_base or base) != common:
             block("actual --sweep-base must match the PR merge-base")

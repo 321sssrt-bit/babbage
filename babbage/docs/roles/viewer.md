@@ -125,7 +125,7 @@ Updated stage:
 - <page or sample> <viewport, host-container or render spec>: New item (no baseline), after: <absolute path>
 - <page or sample> <viewport, host-container or render spec>: Item removed, before (<baseline SHA>): <absolute path>
 Actual changes and issues (updated stage):
-- <page or sample>: <description; for Co-dispatch (`Tickets:`), group visible changes per Ticket (#a, #b)>
+- <page or sample>: <description>
 Spec or emulation violations (if any):
 - <page or sample>: <undeclared non-device spec or failed DPR/UA/device emulation>
 ```

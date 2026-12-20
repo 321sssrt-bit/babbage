@@ -1,10 +1,10 @@
 # Dispatch Reference: Preflight, Tracks and Selection Branches
 
 On-demand reference for [Babbage](../SKILL.md) covering preflight thread identity self-checks, Git symlink and
-external-tracker edge cases, dispatch preflight boundaries, pre-dispatch Brief validation, Visual Track skeleton,
-montage and review-tracking guidance, Custom Track declaration validation, low-frequency Ticket selection branches,
-default dispatch concurrency and slot refill, controlled Co-dispatch guardrails, and HTML card rendering. For the main
-dispatch workflow, built-in Track definitions and closeout pointers, return to [Babbage](../SKILL.md).
+external-tracker edge cases, dispatch preflight boundaries, targeted gate selection, pre-dispatch Brief validation,
+Visual Track skeleton, montage and review-tracking guidance, Custom Track declaration validation, low-frequency Ticket
+selection branches, default dispatch concurrency and slot refill, and HTML card rendering. For the main dispatch
+workflow, built-in Track definitions and closeout pointers, return to [Babbage](../SKILL.md).
 
 ## Local Skill Baseline
 
@@ -15,13 +15,29 @@ entry, even when dispatching in another repository:
 python3 -B "<skill-dir>/scripts/check-baseline.py" "<skill-dir>"
 ```
 
-The checker resolves installation links to the skill checkout, reads its configured upstream (`origin`) live via
-`git ls-remote --symref` and compares the remote default branch tip with local `HEAD`. It checks staged, unstaged
-and untracked changes across the checkout and obsolete extras (even ignored files) inside `babbage/`.
+The checker resolves installation links and branches by installation form:
+
+- **Git checkout or symlink into a Git checkout.** Reads its configured upstream (`origin`) live via
+  `git ls-remote --symref`, compares the remote default branch tip with local `HEAD`, and checks staged, unstaged
+  and untracked changes across the checkout plus obsolete extras (even ignored files) inside `babbage/`. Never store
+  `.baseline.json` inside a source Git checkout.
+- **Copied skill directory outside any Git repository.** Export a read-only `<copied-babbage-dir>/.baseline.json`
+  from a clean, current source Git checkout (refuses to write into any Git repository):
+
+  ```sh
+  python3 -B "<source-skill-dir>/scripts/check-baseline.py" "<source-skill-dir>" --write-manifest "<copied-babbage-dir>"
+  ```
+
+  When `<skill-dir>` is outside Git, the checker validates `.baseline.json`, verifies that every file and SHA-256
+  under `<skill-dir>` matches strictly (missing, modified, extra or symlinked entries exit `1 MISMATCH`), then runs
+  `git ls-remote --symref --exit-code` against `upstream_url` (`0 PASS` if current, `1 MISMATCH` if behind or
+  branch-drifted, `2 ERROR` if the manifest is missing/invalid or upstream is unreachable).
+
 Only exit 0 with `PASS` verifies the baseline. On mismatch (1), unverifiable input (2, including a copied runtime
-without Git metadata), broken link or any command failure, stop, report and resolve which version to load before
-drafting Briefs. Never substitute the target project or a cached remote ref. After loading, stop immediately and
-report any unreadable required reference, including a role or script. Do not continue by bypassing it.
+without a valid `.baseline.json` or offline upstream), broken link or any command failure, stop, report and resolve
+which version to load before drafting Briefs. Never substitute the target project or a cached remote ref. After
+loading, stop immediately and report any unreadable required reference, including a role or script. Do not continue
+by bypassing it.
 
 ## Thread Identity Self-Check
 
@@ -55,8 +71,11 @@ Run this check once per Tower generation before its first dispatch (including a 
   before writing concrete routes into the Dispatch Brief.
 - **Directory-and-filename preflight only.** Before dispatching, combine the Ticket's declared module boundary with
   directory layout and file names (such as via `git ls-files`) to determine module/directory-level `Allowed Files:`
-  (or `Investigation Scope:`) as a concurrency collision lock and the gate impact area (client vs full PR gate).
-  Do not read business source code to pre-design implementation constraints for the Train.
+  (or `Investigation Scope:`) as a concurrency collision lock and the gate impact area under
+  [Targeted Gate Selection](#targeted-gate-selection). Not reading business source code applies **only** to this
+  pre-dispatch anti-over-design boundary (do not pre-design implementation constraints for the Train); it never
+  restricts anomaly verification, adjudication or user-challenge fact-checking under
+  [First-hand verification](../SKILL.md#babbage).
 - **Information placement.** Route each kind of prerequisite to its single source instead of padding the Brief:
   - Missing product behavior or acceptance decisions: escalate to the user.
   - User rulings and single-Ticket prerequisites (such as a prior Ticket's leftover precondition): sanitize under
@@ -65,6 +84,28 @@ Run this check once per Tower generation before its first dispatch (including a 
     and point to the exact file or section via `Required Reads:` only when needed to start.
   - Transient dispatch-time collisions and runtime facts: put them in the per-variant canonical fields of
     [Dispatch Brief Template](ticket-template.md) and follow its "Dispatch-time facts only" rule.
+
+## Targeted Gate Selection
+
+Single source for selecting per-Ticket gates, full PR gate exceptions and gate propagation:
+
+- **Minimal sufficient targeted gate first.** For ordinary single-Ticket Code Trains, pick the smallest declared tier
+  covering the change's impact area: compile, typecheck and dependency-boundary guards plus fast unit tests covering
+  only the affected package(s) or module(s), explicitly excluding unrelated heavy, slow or cross-module suites. When
+  the target repository declares only a single PR gate (no finer declared tiers), that single declared PR gate is the
+  minimal sufficient gate — never invent an undeclared subset that skips required checks. Keep `Iteration Check` at the
+  same or a faster declared local static/affected-unit subset.
+- **Full PR gate exceptions (tiered repos).** When tiered gates exist, use the full repository PR gate **only** when:
+  1. the Ticket modifies global public contracts (shared APIs, schemas, protocols or public generated artifacts), core
+     build/CI configuration, or cross-module foundational runtime; or
+  2. the delivery is an Integration Branch final closeout PR, a Sweeper deletion PR, or a user-approved batch
+     integration test Ticket (`Test-infra Ticket: tests allowed`).
+- **Scope-expansion gate updates.** When an approved scope expansion enters additional packages or modules, append only
+  the targeted checks covering the newly impacted area instead of mechanically switching to the full repository PR
+  gate; escalate to the full PR gate only if the expansion hits one of the exceptions above.
+- **Strict Brief execution.** Code Trains and Gate Runners execute only the `Iteration Check` and `Final Gate` written
+  in the Dispatch Brief (and any Tower-approved gate amendment); never upgrade a targeted gate to a full-repository
+  heavy or slow test suite without authorization.
 
 ## Worktree Environment and Direct Gates
 
@@ -171,17 +212,21 @@ or authorized replacement after reconciling the previous Train and its ownership
   [Integration Branches](pr-ops-branches-recovery.md#integration-branches).
 - **Bundled, wrong or oversized Tickets.**
   - For a Ticket bundling outcomes that section 2 of [Babbage Tickets](../../babbage-tickets/SKILL.md#2-size-and-slice)
-    would split (name each outcome), or a Ticket a Train or Reviewer reports as bundled, wrong or `[Ticket Flaw]`,
-    skip or freeze only the affected Train(s) and propose a [Supersede](pr-closeout-exceptions.md#supersede) for
-    explicit user approval before any GitHub write (independent Trains keep running).
-  - Keep `≤ 350` handwritten lines as the drafting target. When a single indivisible engineering outcome is estimated
-    at `351–1000` lines and cannot be split without loss, dispatch it directly without requesting a pre-dispatch user
-    size ruling or posting a size-ruling comment; that dispatch decision never overrides
-    [check-pr-budget.py](../scripts/check-pr-budget.py)'s independent ruling on the actual diff (code, tests, assets
-    and deletions) under [PR Budget](pr-budget.md). Skip and escalate to the user only when a Ticket is clearly over
-    `1000` lines or carries separable product tradeoffs. For explicitly authorized single-Ticket migrations, use
-    the [migration limits](pr-budget.md#verdicts-and-flags) for size escalation and carry the authorization in
-    the [Brief](ticket-template.md#code-train) and Board.
+    would split (name each outcome), or a Ticket a Train or Reviewer reports as bundled, wrong or `[Ticket Flaw]`:
+    within authorized `Continuous Advance`, if splitting preserves original acceptance criteria and delivery intent
+    with zero product, architecture/public-interface or visual-scope changes, execute a pure-engineering
+    [Supersede](pr-closeout-exceptions.md#supersede) directly, record it in the Decision Ledger and report afterward;
+    otherwise skip or freeze only the affected Train(s) and propose a [Supersede](pr-closeout-exceptions.md#supersede)
+    for explicit user approval before any GitHub write (independent Trains keep running).
+  - Size by single cohesive outcome rather than a line target (never line-golf readability or drop contract tests).
+    Dispatch any single-outcome Ticket directly without pre-dispatch user size rulings;
+    [check-pr-budget.py](../scripts/check-pr-budget.py) independently audits the actual diff across Green (`<= 500`),
+    Yellow (`501–1500`) and Orange (`> 1500`) bands under [PR Budget](pr-budget.md). When a Ticket bundles `≥ 2`
+    independently acceptable features (or splits losslessly with zero change to acceptance criteria, product,
+    architecture or visual scope in authorized `Continuous Advance`), run pure-engineering
+    [Supersede](pr-closeout-exceptions.md#supersede) directly; escalate under
+    [User-Decision Boundary](../SKILL.md#user-decision-boundary) only when splitting involves separable
+    product/criteria tradeoffs (category 1).
   - Skip and report a Ticket awaiting user confirmation to close or supersede while the reply is outstanding, or paused
     by a Supersede.
 - **User-named defects without a Track.** Report any open blocker and stop. If the symptom is clear and the fix
@@ -232,46 +277,6 @@ the current run. Queue excess work automatically in waves, refilling as capacity
   Requeue failed shards under the same limits. Never stack retries on a single account.
 - A non-pooled single-instance route shares the total cap without a separate per-instance limit.
 
-## Controlled Co-dispatch
-
-Single source for controlled **Co-dispatch** eligibility guardrails and silent fallback (without creating a new Train
-kind or editing either original GitHub Ticket):
-
-- **Scope, cap (`N = 2`) and silent fallback.** Applies only to **newly launched** Code Trains during authorized
-  `Continuous Advance` (never append a Ticket to an already in-flight Train). Pack at most **`N = 2`** same-Track
-  Tickets into one Code Train to produce a single joint PR. If **any** guardrail below fails or is uncertain,
-  **silently fall back to ordinary single-Ticket serialized dispatch** — never pause or ask the user whether to
-  co-dispatch.
-- **Track, base and gate parity.** Both Tickets must share the exact same Track, Worktree Base, PR Base and gate level
-  (client vs full PR gate). Supports both default-branch direct PRs and same-base ordinary Integration Branch child
-  Tickets.
-- **Visual boundary.** Two ordinary same-Track Visual Tickets modifying core source files of the **same page or
-  component** may co-dispatch (producing unified comparison montages and marking per-Ticket visible changes on the
-  approval card). Never mix Visual and non-Visual Tracks in one Train. Exclude unfinalized full-page skeleton Tickets
-  and any Partial Visual Ticket or designated convergence Ticket enrolled in the
-  [Partial Visual Tickets](pr-ops-branches-recovery.md#partial-visual-tickets) convergence chain.
-- **Excluded special Ticket kinds.** Exclude `Investigation Scope` Tickets, `Test-infra` Tickets
-  (`Test-infra Ticket: tests allowed`), migration-authorized Tickets, batch integration test Tickets,
-  Seam Review repair child Tickets, and any Ticket with prior failure/low-score history, paused for Supersede,
-  or awaiting a user ruling.
-- **Mutual independence.** Both Tickets must have all external blockers closed (or merged on the Integration Branch),
-  and **neither Ticket may have a `Blocked by` dependency on the other in either direction** (verified via native
-  `Blocked by` readback under [Ticket Selection Branches](#ticket-selection-branches)).
-- **Mechanical file-level overlap (no source-code reads).** Respect [Dispatch Boundaries](#dispatch-boundaries) (never
-  read business source code to decide Co-dispatch). Each Ticket's statically attributable concrete file-level
-  implementation scope must intersect on **`≥ 1` non-blacklisted core source file**, excluding directories,
-  wildcards/globs, lockfiles, shared config/manifests, generated artifacts, barrel/index re-export files (such as
-  `index.*`, `mod.rs`, `__init__.py`) and files shared only as tests or `Required Reads:`. The union of both Tickets'
-  `Allowed Files:` and isolated resources must have zero collisions with active Trains, open PRs and Runner
-  `Resource Lock`s. Record the intersecting core source file path(s) on the In-Flight Board for auditability.
-- **Pre-dispatch estimate ceiling.** Both Tickets must carry reliable estimates with **each Ticket `≤ 350` handwritten
-  lines** and **combined total `≤ 400` handwritten lines**; missing estimates or exceeding either limit silently falls
-  back to single-Ticket serialized dispatch.
-- **Brief, budget and De-bundle pointers.** Emit `Tickets:` (2 unique Issue URLs) and `- Joint Delivery:` under
-  [Dispatch Brief Template](ticket-template.md#code-train). Handle `501–1000` discretionary release and `> 1000`
-  enforcement under [PR Budget](pr-budget.md), and silent recovery under
-  [De-bundle](pr-closeout-exceptions.md#de-bundle).
-
 ## HTML Card Rendering
 
 Single source for when Tower renders HTML cards and for context-efficient `html_preview` and `html_render` calls:
@@ -293,16 +298,13 @@ Single source for when Tower renders HTML cards and for context-efficient `html_
   text field, uses only theme variables and folds tables on phone widths. Hand-write only custom structure or
   dependency diagrams.
 - Every card takes optional `lang` (`en` or `zh`), `labels` overrides, `summary` tiles and `notes`. A cell is text, a
-  list or `{"text", "tone"}` with tone `success`, `warning`, `destructive`, `info` or `muted`. For Co-dispatch
-  entries, pass `tickets` (a 2-item list) in place of `ticket`, optional `overlap` for intersecting core files, and
-  `ticket_changes` on `visual` items to list per-Ticket visible changes. `kind` selects:
-  - `candidates`: `rows` of `wave`, `track`, `ticket` (or `tickets`), `change`, optional `overlap`, `deps`, `status`.
-  - `board`: `tower`, `batch`, `base`, `routing` and `rows` of `wave`, `track`, `ticket` (or `tickets`), `change`,
-    optional `overlap`, `status`, `review`, `pending`.
-  - `closeout`: `items` of `track`, `ticket` (or `tickets`), `pr`, `change`, optional `overlap`, `gate`, `reviews`,
-    optional `takeover`, `pending`.
-  - `visual`: `items` of `title`, optional `ticket`/`tickets`, `spec`, `image` (absolute local path), `changes`,
-    optional `ticket_changes`, `issues`; the release confirmation prompt goes in `notes`.
+  list or `{"text", "tone"}` with tone `success`, `warning`, `destructive`, `info` or `muted`. `kind` selects:
+  - `candidates`: `rows` of `wave`, `track`, `ticket`, `change`, `deps`, `status`.
+  - `board`: `tower`, `batch`, `base`, `routing` and `rows` of `wave`, `track`, `ticket`, `change`, `status`,
+    `review`, `pending`.
+  - `closeout`: `items` of `track`, `ticket`, `pr`, `change`, `gate`, `reviews`, optional `takeover`, `pending`.
+  - `visual`: `items` of `title`, optional `ticket`, `spec`, `image` (absolute local path), `changes`, `issues`; the
+    release confirmation prompt goes in `notes`.
   - `cleanup`: `rows` of `category`, `tier`, `id`, `path`, `range`, `deleted`, `evidence`, `recommendation`,
     `excerpt`, grouped by tier (`Certain` first) and category.
   - `retro`: `execution` rows of `model`, `effort`, `samples`, `first_pass`, `rework`, `stops`, `role_fit`; `review`

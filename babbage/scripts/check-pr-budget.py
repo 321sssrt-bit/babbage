@@ -16,14 +16,10 @@ ap = BudgetArgParser(allow_abbrev=False)
 ap.add_argument("--pinned-merge-base", help=argparse.SUPPRESS)
 ap.add_argument("--repo", default="."); ap.add_argument("--mode", choices=("trial", "enforce"), default="trial")
 ap.add_argument("--allow-tests", action="store_true")
-ap.add_argument("--confirm-necessary", action="store_true")
-delivery = ap.add_mutually_exclusive_group()
-for flag in ("--allow-migration", "--co-dispatch", "--integration-closeout"):
-    delivery.add_argument(flag, action="store_true")
+ap.add_argument("--integration-closeout", action="store_true")
 ap.add_argument("refs", nargs="+")
 ns = ap.parse_args()
 if len(ns.refs) > 2: ap.error("expected <base_ref> [head_ref]")
-if ns.co_dispatch and ns.allow_tests: ap.error("--co-dispatch is incompatible with --allow-tests")
 if not ns.repo.strip(): ap.error("--repo must be a non-empty directory path")
 env = git_env()
 repo, mode, base_ref, head_ref = repo_root(ns.repo, env), ns.mode, ns.refs[0], (ns.refs[1] if len(ns.refs) == 2 else "HEAD")
@@ -216,6 +212,7 @@ for add_s, del_s, old_p, path in records:
     name_l = pathlib.PurePosixPath(path).name.lower()
     if add_s == "-" or del_s == "-": binary_files += int(name_l not in LOCK_NAMES); continue
     a, d = int(add_s), int(del_s)
+    if a == 0 and d == 0: continue
     if name_l in LOCK_NAMES: lock_lines += a + d
     elif SNAPSHOT_RE.search(path): snap_add += a; snap_del += d
     elif TEST_DIR_RE.search(path) or TEST_FILE_RE.search(name_l): test_add += a; test_del += d; test_files.append(path)
@@ -227,13 +224,13 @@ for add_s, del_s, old_p, path in records:
         test_add, test_del, inline_test_add = test_add + ta, test_del + td, inline_test_add + ta
     else: code_add += a; code_del += d; code_files += 1
 
-def effective(add: int, delete: int, cap: int, *, code: bool = False) -> int:
+def effective(add: int, delete: int, cap: int, *, max_side: bool = False) -> int:
     if add <= cap and delete >= max(4 * add, 1):
         return add
-    return max(add, delete) if code else add + delete
+    return max(add, delete) if max_side else add + delete
 
-code_b = effective(code_add, code_del, 250, code=True)
-test_b = effective(test_add, test_del, 120)
+code_b = effective(code_add, code_del, 250, max_side=True)
+test_b = effective(test_add, test_del, 120, max_side=True)
 asset_b = effective(asset_add, asset_del, 50)
 snap_b = effective(snap_add, snap_del, 50)
 non_lock = code_add + code_del + test_add + test_del + asset_add + asset_del + snap_add + snap_del
@@ -253,13 +250,12 @@ if ns.integration_closeout:
 
 blocks = []
 reasons, warnings, verdict, score_cap, exit_code = [], [], "PASS", 10, 0
-soft, hard = (300, 500) if ns.allow_migration else (200, 350)
-code_limit, total_limit = (1500, 2000) if ns.allow_migration else (1000, 1000)
+soft, hard = 200, 350
 if rust_uncertain:
     verdict, score_cap, exit_code = "RUST_CFG_PARSE_CHECK", 7, 1
     blocks.append(verdict)
     reasons.append("ambiguous #[cfg(test)] item boundary in .rs diff; verify manually")
-elif not ns.allow_tests:
+elif not ns.allow_tests and test_add > test_del:
     if test_add > hard or (test_add > 150 and test_add > code_add * 3):
         verdict, score_cap, exit_code = "TEST_BLOAT_CHECK", 5, 2
         blocks.append(verdict)
@@ -268,31 +264,18 @@ elif not ns.allow_tests:
         warnings.append("WARN_TEST_QUOTA"); score_cap = 8
         reasons.append(f"test_add={test_add} (inline_add={inline_test_add}) vs code_add={code_add}: exceeds soft test quota (>{soft} or >80 and >2x code_add; cap <=8/10)")
 
-if (code_b > code_limit or (ns.allow_tests and test_b > 1000)
-        or (eff_non_lock > total_limit and (hw_b > 350 or ns.co_dispatch))):
-    verdict, score_cap, exit_code = "OVER_1000_MUST_SPLIT", 4, 2
-    blocks.append(verdict)
-    reasons.append(f"exceeds code ({code_limit}), authorized test (1000) or aggregate ({total_limit}) limit; split and cap <=4/10")
-elif eff_non_lock > total_limit:
-    if ns.confirm_necessary:
-        if verdict == "PASS": verdict, score_cap = "PASS_NECESSARY_1000", min(score_cap, 8)
-        reasons.append("confirmed irreducible batch (cap <=8/10)")
-    else:
-        if verdict == "PASS": verdict, score_cap, exit_code = "OVER_1000_NECESSITY_CHECK", 6, 1
-        blocks.append("OVER_1000_NECESSITY_CHECK")
-        reasons.append("run necessity check; cap <=4/10 if splittable")
-elif code_b > 1000:
+if code_b > 1500 or eff_non_lock > 1500:
     if verdict == "PASS":
-        verdict, score_cap = "WARN_MIGRATION_SIZE", 8
-    else:
-        warnings.append("WARN_MIGRATION_SIZE")
-    reasons.append("large migration; run split-loss check (cap <=8/10)")
+        verdict, exit_code = "AUDIT_LARGE_TOWER_REVIEW", 1
+    blocks.append("AUDIT_LARGE_TOWER_REVIEW")
+    reasons.append("exceeds 1500-line elastic band; Tower must verify single-outcome cohesion or declarative batch")
 elif code_b > 500:
-    if verdict == "PASS": verdict, score_cap = "WARN_500_SPLIT_CHECK", min(score_cap, 8)
-    reasons.append("exceeds 500-line budget; run split-loss check (cap <=8/10)")
+    if verdict == "PASS":
+        verdict = "AUDIT_ELASTIC_500_1500"
+    reasons.append("within 501-1500 elastic audit band; state single-outcome boundary")
 
 if blocks: stats += " BLOCKS=" + ",".join(blocks)
 warn_field = f"WARN={','.join(warnings)} " if warnings else ""
-detail = " | ".join(reasons) if reasons else "within budget (<=500 code churn, pure deletions exempt, concise or zero test additions)"
+detail = " | ".join(reasons) if reasons else "within green band (<=500 code_budget, <=1500 eff_non_lock, pure deletions and renames exempt)"
 print(f"{prefix} VERDICT={verdict} SCORE_CAP={score_cap}/10 {warn_field}{stats} :: {detail} merge_base={merge_base_short}")
 sys.exit(0 if mode == "trial" else exit_code)

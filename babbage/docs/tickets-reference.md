@@ -1,7 +1,8 @@
 # Ticket Drafting and Publishing Reference
 
-On-demand draft template, label binding, and GitHub publishing reference for `/babbage-tickets`.
-Read section 1 before composing drafts in step 3 and section 2 before any GitHub write in step 4.
+On-demand slicing, draft template, label binding, and GitHub publishing reference for `/babbage-tickets`.
+Read anti-bundling and atomic split rules in step 2, section 1 before composing drafts in step 3, and section 2
+before any GitHub write in step 4.
 
 ## 1. Draft Structure and Label Binding
 
@@ -13,17 +14,45 @@ labels, and parent if applicable. In the chat draft review (not in the GitHub Is
 depends on — so the user can catch architectural errors before publish. Use this body structure with headings in the
 target repository's language:
 
-- **What to build**. Open with a sentence naming the behavior or contract that changes, not an umbrella verb such
-  as "improve". Then give constraints, scope, and the **stable module ownership and interface boundary** (who owns
-  the interface, who calls through it, and which module internals must not be coupled directly). Keep it independent
-  of likely-to-change file paths or implementation snippets. Inline a minimal prototype excerpt when it defines a
-  contract that a prose summary would lose.
+- **What to build**. Open with a sentence naming the single behavior or contract that changes, not an umbrella verb
+  such as "improve" or a parallel multi-outcome list. Then give constraints, scope, and the **stable module ownership
+  and interface boundary** (who owns the interface, who calls through it, and which module internals must not be
+  coupled directly). For an indivisible atomic refactor phase expected to enter the Yellow or Orange Elastic Audit Band
+  under [PR Budget](pr-budget.md#verdicts-and-flags), state its single atomic boundary here as well as in the draft
+  review. Keep it independent of likely-to-change file paths or implementation snippets. Inline a minimal prototype
+  excerpt when it defines a contract that a prose summary would lose.
 - **Acceptance criteria**. Use checkboxes with observable conditions. Specify the relevant existing gates and
   runtime Evidence. For visual work, name the page and viewports or the render entry, samples, and dimensions.
   Under [Web Capture Specs](roles/viewer.md#web-capture-specs), full-page web specs must use real-device parameters
   (the default matrix or a named real device / standard desktop resolution with `@<DPR>x`, never invented CSS
   breakpoint widths), and embedded components must declare explicit `host-container:` specs.
 - **Blocked by**. Show the immediate prerequisites in the draft. Publish them as native GitHub relationships.
+
+### Anti-Bundling and Atomic Splits
+
+Run this per-Ticket gate during step 2 slicing and again during step 3 draft review before presenting or publishing
+drafts:
+
+- **Single-outcome anti-bundling self-check.** Verify every draft delivers exactly one independent outcome (one
+  feature, one fix, or one uniform mechanical migration) before presenting it:
+  - **No grouping to cut ticket count.** Never merge multiple independently verifiable features into one Ticket by
+    architecture or code layer, module directory, end-to-end delivery chain, or unlock wave.
+  - **No parallel multi-outcome lists.** Never put `"A + B + C"` or an enumerated list of distinct deliverables in a
+    Ticket's title or `What to build`.
+  - **Mandatory split rule.** Whenever the user could accept one deliverable and defer another, split them into
+    separate Tickets while keeping each outcome's own code, tests, and docs together.
+- **Atomic refactor split protocol.** Split large refactors into phases along **atomic compilation and
+  single-source-of-truth contract boundaries** so every phase builds cleanly, passes gates, and preserves one
+  authoritative owner per contract:
+  - **No line-count half-measures.** Never slice a single atomic migration just to meet a line count in a way that
+    leaves duplicate sources of truth (dual truth) or dead intermediate interfaces.
+  - **Expand–contract only for real consumer migration.** Sequence expand–contract Tickets (expand, migrate consumers,
+    remove old contract) only when migrating consumers genuinely requires staged PRs, never as an artificial line-cap
+    shim.
+  - **Elastic Audit Bands for indivisible phases.** A complete, indivisible atomic migration phase may enter the Yellow
+    or Orange Elastic Audit Band under [PR Budget](pr-budget.md#verdicts-and-flags) without artificial splitting. Note
+    its single atomic boundary explicitly in the draft review and `What to build` so reviewers and Tower can verify why
+    it cannot be split further.
 
 ### Parent Attachment and Label Binding
 
@@ -69,10 +98,14 @@ For a user-approved Integration Branch batch with cross-module runtime contracts
 
 ## 2. GitHub Publishing and Readback
 
-Ordinary Ticket publishing, retrospective proposals and every [Supersede](pr-closeout-exceptions.md#supersede)
-require explicit user approval of drafts first. Direct Tower writes authorized under `Continuous Advance`
-[Seam Review](pr-ops-branches-recovery.md#integration-branches) follow the exact same [Outbound Check](outbound.md),
-dependency-order publishing, native relationship, readback and partial-failure recovery steps below.
+Ordinary Ticket publishing, retrospective proposals and user-gated [Supersede](pr-closeout-exceptions.md#supersede)
+(any change to acceptance criteria, product, architecture/public interfaces, visual scope or batch scope) require
+explicit user approval of drafts first. Direct Tower writes authorized under `Continuous Advance` —
+[Seam Review](pr-ops-branches-recovery.md#integration-branches) repair Tickets, pure-engineering
+[Supersede](pr-closeout-exceptions.md#supersede) and confirmed
+[Baseline Failure Isolation](pr-closeout-exceptions.md#baseline-failure-isolation) follow-up Tickets — follow the
+exact same [Outbound Check](outbound.md), dependency-order publishing, native relationship, readback and
+partial-failure recovery steps below.
 
 1. **Create labels and Issues in dependency order.** Use GitHub Issues. Check the approved label names, including
    Track labels, and create or edit missing ones via GitHub CLI/REST (`create_issue` cannot create or modify labels).

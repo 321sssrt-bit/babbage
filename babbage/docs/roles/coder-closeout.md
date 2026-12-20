@@ -20,8 +20,8 @@ raw internal gate output, thread IDs or locators) into the PR body or public com
 [Closeout Report] <full Head SHA> #<seq>
 PR: <full URL>
 Head SHA: <full Head SHA>
-PR Budget: <exact script output line, with rationale when any WARN_* triggers or non_lock > 1000>
-Gate: <command> → <pass or fail>
+PR Budget: <exact script output line, with one-sentence rationale when AUDIT_* or WARN_* triggers>
+Gate: <actual command> → <pass or fail> (impact match: <affected modules/packages, single declared gate, or full-gate exception basis>)
 Evidence:
 - <criterion, command or input, actual observation>
 Remote CI: <exact-head required checks, check-runs with annotations for non-green results, and commit statuses>
@@ -51,7 +51,7 @@ budget-exemption, Split-Ticket Overrule and other exception or escalation report
 PR: <full URL>
 Head SHA: <full Head SHA>
 PR Budget: <abbreviated PASS line or full script output line (+ rationale when triggered)>
-Gate: <command> → <pass or fail>
+Gate: <actual command> → <pass or fail> (impact match: <affected modules/packages, single declared gate, or full-gate exception basis>)
 Remote CI: <concise exact-head status>
 Final Review Scores: <standard-dual or degraded-single>, Author: <Train model>; <route model> <round> <score>/10; ...
 Open Blockers: <n>
@@ -68,18 +68,20 @@ Report Locator: <Train threadId> marker [Closeout Report] <full Head SHA> #<seq>
 
 - **PR Budget.** In the compact Tower summary, abbreviate `PR Budget:` to one line
   (`VERDICT=PASS SCORE_CAP=10/10 code_budget=<n> non_lock=<n>`) **only** when exit code is `0`, `VERDICT=PASS`, no
-  `WARN=` field appears, no exemption flag (`--allow-migration`, `--allow-tests`, `--confirm-necessary`,
-  `--integration-closeout`) was used, and `non_lock <= 1000`. Copy `code_budget` from the script.
-  Under any other outcome (any `WARN=` such as `WARN=WARN_TEST_QUOTA`, any non-`PASS` verdict such as
-  `WARN_500_SPLIT_CHECK` or `PASS_NECESSARY_1000`, any exemption flag, `non_lock > 1000`, or nonzero exit),
-  include the full script output line
-  and rationale in the summary. The private full report always keeps the complete script output line (adding a concise
-  rationale when any `WARN_*` triggers or `non_lock > 1000`, explaining real split cost, test necessity, or citing the
-  Brief's `Joint Delivery` Co-dispatch authorization).
-- **Evidence.** Give concrete observations for each acceptance criterion (grouped per Ticket `#a` / `#b` on a
-  Co-dispatch Train). Mark any criterion not fully verified as `partial` in the summary so Tower audits the full
-  report. Generic claims such as "tests passed" or "diff reviewed" leave the criterion unverified. For a visual
-  Co-dispatch Train, list per-Ticket visible changes alongside unified comparison montages under `Screenshots`.
+  `WARN=` field appears, and no exemption flag (`--allow-tests`, `--integration-closeout`) was used. Copy `code_budget`
+  from the script. Under any other outcome (`AUDIT_ELASTIC_500_1500`, `AUDIT_LARGE_TOWER_REVIEW`, any `WARN=` such as
+  `WARN=WARN_TEST_QUOTA`, any exemption flag, or nonzero exit), include the full script output line and rationale in the
+  summary (one sentence stating the single-outcome boundary for `AUDIT_ELASTIC_500_1500`; test necessity for
+  `WARN_TEST_QUOTA`). The private full report always keeps the complete script output line and rationale when `AUDIT_*`
+  or `WARN_*` triggers.
+- **Gate.** Record the exact `Final Gate` command actually executed (matching the Dispatch Brief and any Tower-approved
+  gate amendment, with no unauthorized escalation to full-repository heavy or slow suites) together with its
+  impact-area match basis: which affected package(s)/module(s) the targeted gate covers, that the repo declares a
+  single PR gate, or which exception under [Targeted Gate Selection](../dispatch-reference.md#targeted-gate-selection)
+  triggered a full PR gate.
+- **Evidence.** Give concrete observations for each acceptance criterion. Mark any criterion not fully verified as
+  `partial` in the summary so Tower audits the full report. Generic claims such as "tests passed" or "diff reviewed"
+  leave the criterion unverified.
 - **Review Scores and `Review Tally (R1)`.** Record each round's reviewed SHA, reviewer self-reported model name,
   review mode, score and one-sentence rationale. When Tower issues a
   [Split-Ticket Overrule](../pr-closeout-exceptions.md#split-ticket-overrule), preserve the Reviewer's original report
@@ -117,7 +119,7 @@ PR: <full URL>
 Type: <Sync Rebase | Lightweight Check (anchor <reviewed anchor SHA>)>
 Head SHA: <full Head SHA>
 Range/Scope Check: <range-diff <old-base>..<old-head> <new-base>..<new-head> → unchanged | anchor ancestor + cumulative diff (<changed paths>) → qualifying>
-Gate: <Final Gate command → pass | Lightweight Check (anchor <SHA>): <command> → pass>
+Gate: <Final Gate command → pass (impact match: <basis>) | Lightweight Check (anchor <SHA>): <command> → pass>
 Remote CI: <exact-head status>
 [Visual Delta: <affected viewport recaptured paths; omit if none>]
 [Carried Forward Views: carried forward from <anchor>: <count> views (omit if non-visual)]

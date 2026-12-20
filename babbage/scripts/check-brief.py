@@ -12,8 +12,6 @@ LENGTH_LIMIT = 3500
 FENCE_RE, HEADING_RE, KEY_LINE_RE = re.compile(r"^([ \t]*)(`{3,}|~{3,})(.*)$"), re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*$"), re.compile(r"^([A-Za-z][A-Za-z0-9 /-]*):(.*)$")
 ROLE_RE = re.compile(r"^Read (.+)[\\/]docs[\\/]roles[\\/](coder|explorer|sweeper-execute|runner)\.md first\.$")
 CODE_SINGLE_RE = re.compile(r"^# (?!(?:Read-only|Sweep|Run)\s*\|)[^#|]*[^\s#|][^#|]*#(\d+)\s*\|\s*\S")
-CODE_JOINT_RE = re.compile(r"^# (?!(?:Read-only|Sweep|Run)\s*\|)[^#|]*[^\s#|][^#|]*#(\d+)\+#(\d+)\s*\|\s*\S")
-JOINT_DELIVERY_RE = re.compile(r"^#(\d+)(?:\s*,\s*|\s*\+\s*)#(\d+)\s*\(\s*authorized batch policy\s*\)$", re.I)
 VISUAL_HEADING_RE = re.compile(r"^# (?:\[visual\]|【视觉】)", re.I)
 ISSUE_URL_RE = re.compile(r"^https?://([^/\s?#\\]+)/([^/\s?#\\]+/[^/\s?#\\]+)/issues/(\d+)/?$", re.I)
 ROUTE_RE = re.compile(r"providerInstanceId=`([^`\s]+)`,\s*model=`([^`\s]+)`,\s*options=`(.*?)`(?:,\s*runtimeMode=`([^`\s]+)`)?")
@@ -36,15 +34,15 @@ class SectionSpec:
 @dataclasses.dataclass(frozen=True)
 class VariantSpec:
     role_file: str; header_req: tuple[str, ...]; base_auth: SectionSpec | None
-    sections: dict[str, SectionSpec]; length_warn: bool; header_xor: tuple[str, ...] = ()
+    sections: dict[str, SectionSpec]; length_warn: bool
 
 VARIANTS: dict[str, VariantSpec] = {
-    "code": VariantSpec("coder.md", ("Role instruction", "Skill dir", "Tower Thread", "Base and Authorization"),
-        SectionSpec("labeled", BASE_AUTH_REQ, ("PR-only brake", "Test-infra Ticket", "Migration Authorization", "Joint Delivery")),
+    "code": VariantSpec("coder.md", ("Role instruction", "Skill dir", "Tower Thread", "Ticket", "Base and Authorization"),
+        SectionSpec("labeled", BASE_AUTH_REQ, ("PR-only brake", "Test-infra Ticket")),
         {"Scope": SectionSpec("labeled", ("Required Reads",), ("Exclusions", "Capture Evidence", "Visual Baseline"), ("Allowed Files", "Investigation Scope")),
          "Environment": SectionSpec("labeled", ("Worktree Dependencies",), optional_section=True),
          "Gates": SectionSpec("labeled", ("Iteration Check", "Final Gate"), ("Direct Final Gate",)), "Isolated Resources": SectionSpec("list"),
-         "Subagent Models": SectionSpec("labeled", ("Review Mode", "Review A"), ("Review B", "Gate Runner", "Review Fallback", *VIEWER_LABELS))}, True, ("Ticket", "Tickets")),
+         "Subagent Models": SectionSpec("labeled", ("Review Mode", "Review A"), ("Review B", "Gate Runner", "Review Fallback", *VIEWER_LABELS))}, True),
     "read-only": VariantSpec("explorer.md", ("Role instruction", "Skill dir", "Tower Thread", "Objective"), None,
         {"Scope": SectionSpec("labeled", ("Search Scope",)), "Questions": SectionSpec("list")}, False),
     "sweeper": VariantSpec("sweeper-execute.md", ("Role instruction", "Skill dir", "Tower Thread", "Scan Base SHA", "Base and Authorization"),
@@ -53,7 +51,7 @@ VARIANTS: dict[str, VariantSpec] = {
     "runner": VariantSpec("runner.md", ("Role instruction", "Skill dir", "Tower Thread", "Code Ref"), None,
         {"Execution": SectionSpec("labeled", ("Run Authorization", "Artifact Storage", "Resource Lock", "Run Budget", "Abort Conditions", "Run Commands", "Pass Criteria"))}, True),
 }
-ALL_HEADER_KEYS = {k for s in VARIANTS.values() for k in (*s.header_req, *s.header_xor)}
+ALL_HEADER_KEYS = {k for s in VARIANTS.values() for k in s.header_req}
 ALL_BASE_AUTH = {k for s in VARIANTS.values() if s.base_auth for k in s.base_auth.allowed}
 ALL_SECTIONS = {n for s in VARIANTS.values() for n in s.sections}
 ALL_SECTION_ITEMS = {k for s in VARIANTS.values() for sp in s.sections.values() for k in sp.allowed}
@@ -83,10 +81,10 @@ def parse_bullet_label(body: str) -> tuple[str | None, str]:
 def heading_variant(raw: str) -> str | None:
     for pat, var in ((r"^# Read-only \| .*\S", "read-only"), (r"^# Sweep \| .*\S", "sweeper"), (r"^# Run \| [^|\s]+ \| .*\S", "runner")):
         if re.match(pat, raw): return var
-    return "code" if (CODE_SINGLE_RE.match(raw) or CODE_JOINT_RE.match(raw)) else None
+    return "code" if CODE_SINGLE_RE.match(raw) else None
 
 def parse_brief(text: str):
-    heading, header_keys, base_auth, ticket_items, sections, errors, placeholders = None, [], [], [], [], [], []
+    heading, header_keys, base_auth, sections, errors, placeholders = None, [], [], [], [], []
     fence_char, fence_len, fence_line, hdr_list_key, cur_sec, cur_item = "", 0, 0, None, None, None
     for line_no, raw in enumerate(text.split("\n"), 1):
         line = raw.rstrip("\r")
@@ -117,11 +115,10 @@ def parse_brief(text: str):
                 else: errors.append(f"line {line_no}: unexpected indented prose in header")
             elif is_bullet:
                 if hdr_list_key == "Base and Authorization": cur_item = Item(line_no, bullet_body); base_auth.append(cur_item)
-                elif hdr_list_key == "Tickets": ticket_items.append(Item(line_no, bullet_body)); cur_item = None
                 else: errors.append(f"line {line_no}: unexpected bullet in header outside 'Base and Authorization:'")
             elif km := KEY_LINE_RE.match(line):
                 key, val = km.group(1).strip(), km.group(2).strip()
-                header_keys.append((line_no, key, val)); hdr_list_key = key if key in {"Base and Authorization", "Tickets"} else None; cur_item = None
+                header_keys.append((line_no, key, val)); hdr_list_key = "Base and Authorization" if key == "Base and Authorization" else None; cur_item = None
             else: errors.append(f"line {line_no}: unexpected prose in header")
         elif line[0].isspace():
             if cur_item is not None: cur_item.has_cont = True; cur_item.cont_lines.append(line.strip())
@@ -129,7 +126,7 @@ def parse_brief(text: str):
         elif is_bullet: cur_item = Item(line_no, bullet_body); cur_sec.items.append(cur_item)
         else: cur_sec.errors.append(f"line {line_no}: unowned prose in '## {cur_sec.name}'")
     if fence_char: errors.append(f"line {fence_line}: unclosed fenced code block")
-    return heading, header_keys, base_auth, ticket_items, sections, errors, placeholders
+    return heading, header_keys, base_auth, sections, errors, placeholders
 
 def validate_labeled_items(items, spec: SectionSpec, scope: str, variant: str, known_cross: set[str], violations: list[str], check_missing: bool = True):
     vals: dict[str, tuple[int, str, bool]] = {}
@@ -163,26 +160,9 @@ def detect_variant(heading, header_keys, sections):
     h_var = heading_variant(heading[1]) if heading else None
     if role_var or h_var: return role_var or h_var, role_var, h_var, role_dir
     keys, secs = {k for _, k, _ in header_keys}, {s.name for s in sections}
-    for cond, var in ((keys & {"Ticket", "Tickets"} or "Subagent Models" in secs, "code"), ("Objective" in keys or "Questions" in secs, "read-only"), ("Code Ref" in keys or "Execution" in secs, "runner"), ("Scan Base SHA" in keys, "sweeper")):
+    for cond, var in (("Ticket" in keys or "Subagent Models" in secs, "code"), ("Objective" in keys or "Questions" in secs, "read-only"), ("Code Ref" in keys or "Execution" in secs, "runner"), ("Scan Base SHA" in keys, "sweeper")):
         if cond: return var, None, None, None
     return None, None, None, None
-
-def parse_co_dispatch_tickets(ln: int, val: str, items: list[Item], ph_lines: set[int], violations: list[str]) -> list[int] | None:
-    if val and items: violations.append(f"line {ln}: header key 'Tickets:' cannot mix inline URLs with bullet items"); return None
-    raw = [(ln, tok) for tok in re.split(r"[,\s]+", val) if tok] if val else []
-    for it in ([] if val else items):
-        if not it.body: violations.append(f"line {it.line_no}: empty bullet item under 'Tickets:'")
-        else: raw.append((it.line_no, it.body.strip()))
-    if ln in ph_lines or any(el in ph_lines for el, _ in raw): return None
-    if len(raw) != 2: violations.append(f"line {ln}: 'Tickets:' must list exactly 2 unique Issue URLs (got {len(raw)})")
-    parsed, seen = [], set()
-    for el, entry in raw:
-        if not (m := ISSUE_URL_RE.match(entry)): violations.append(f"line {el}: invalid Issue URL '{entry}' in 'Tickets:' (expected full Issue URL)"); continue
-        key = (m.group(1).lower(), m.group(2).lower(), int(m.group(3)))
-        if key in seen: violations.append(f"line {el}: duplicate Ticket URL in 'Tickets:'")
-        else: seen.add(key); parsed.append(key)
-    if len(parsed) >= 2 and len({(h, r) for h, r, _ in parsed}) > 1: violations.append(f"line {ln}: 'Tickets:' must reference the same repository")
-    return [num for _, _, num in parsed] if len(parsed) == len(raw) == 2 else None
 
 def parse_route(label: str, ln: int, value: str, violations: list[str]) -> tuple[str, str] | None:
     if not (m := ROUTE_RE.fullmatch(value)): violations.append(f"line {ln}: invalid route for '- {label}:' (expected providerInstanceId, model and options)"); return None
@@ -314,7 +294,7 @@ def validate_code_scope_paths(scope_sec, scope_vals, ba_vals, ph_lines, repo, ba
     return None
 
 def validate_brief(text: str, *, visual: bool = False, repo: str | None = None, base_ref: str | None = None):
-    heading, header_keys, base_auth, ticket_items, sections, violations, placeholders = parse_brief(text)
+    heading, header_keys, base_auth, sections, violations, placeholders = parse_brief(text)
     ph_lines, bad = {ln for ln, _ in placeholders}, lambda ln, msg: violations.append(f"line {ln}: {msg}")
     violations.extend(f"line {ln}: placeholder: unexpanded placeholder '{tok}'" for ln, tok in placeholders)
     variant, role_var, h_var, role_dir = detect_variant(heading, header_keys, sections)
@@ -328,19 +308,14 @@ def validate_brief(text: str, *, visual: bool = False, repo: str | None = None, 
     if heading is not None and h_var != variant:
         bad(heading[0], f"invalid heading format for {variant} brief" if h_var is None else f"cross-variant heading ({h_var}) conflicts with {variant} brief")
 
-    allowed_hdr, seen_hdr = {*spec.header_req, *spec.header_xor}, {}
+    allowed_hdr, seen_hdr = set(spec.header_req), {}
     for ln, key, val in header_keys:
         seen_hdr.setdefault(key, []).append((ln, val))
         if key not in allowed_hdr: bad(ln, f"{'cross-variant' if key in ALL_HEADER_KEYS else 'unexpected'} header key '{key}:' in {variant} brief")
         elif len(seen_hdr[key]) > 1: bad(ln, f"duplicate header key '{key}:'")
         elif key == "Base and Authorization" and val: bad(ln, "'Base and Authorization:' must not have an inline value")
-        elif (key == "Tickets" and not val and not ticket_items) or (key not in {"Base and Authorization", "Tickets"} and not val): bad(ln, f"empty value for header key '{key}:'")
+        elif key != "Base and Authorization" and not val: bad(ln, f"empty value for header key '{key}:'")
     violations.extend(f"missing: required header key '{r}:'" for r in spec.header_req if r not in seen_hdr)
-    if spec.header_xor:
-        present = [k for k in spec.header_xor if k in seen_hdr]
-        if not present: violations.append("missing: required header key (" + " or ".join(f"'{k}:'" for k in spec.header_xor) + ")")
-        elif len(present) > 1: bad(seen_hdr[present[1]][0][0], "mutually exclusive header keys " + " and ".join(f"'{k}:'" for k in present) + " cannot both appear")
-    if variant != "code": violations.extend(f"line {it.line_no}: cross-variant item under 'Tickets:' forbidden in {variant} brief" for it in ticket_items)
 
     if "Role instruction" in seen_hdr:
         r_ln, r_val = seen_hdr["Role instruction"][0]
@@ -389,35 +364,12 @@ def validate_brief(text: str, *, visual: bool = False, repo: str | None = None, 
             if deps[1].lower() in ROUTE_PLACEHOLDERS or not deps[1]:
                 bad(deps[0], "'- Worktree Dependencies:' requires an approved source and preparation method")
         git_error = validate_code_scope_paths(seen_secs.get("Scope"), scope, ba_vals, ph_lines, repo, base_ref, violations)
-        has_tickets, has_joint, ticket_nums, single_issue = "Tickets" in seen_hdr, "Joint Delivery" in ba_vals, None, None
+        single_issue = None
         if "Ticket" in seen_hdr:
             t_ln, t_val = seen_hdr["Ticket"][0]
             if t_val and t_ln not in ph_lines and not (single_issue := ISSUE_URL_RE.fullmatch(t_val)): bad(t_ln, f"invalid Issue URL '{t_val}' in 'Ticket:' (expected full Issue URL)")
-        if has_tickets and (seen_hdr["Tickets"][0][1] or ticket_items): ticket_nums = parse_co_dispatch_tickets(*seen_hdr["Tickets"][0], ticket_items, ph_lines, violations)
-        if heading is not None and h_var == "code":
-            if jm := CODE_JOINT_RE.match(heading[1]):
-                h1, h2 = int(jm.group(1)), int(jm.group(2))
-                if h1 == h2: bad(heading[0], f"duplicate Ticket number '#{h1}' in co-dispatch heading")
-                if "Ticket" in seen_hdr and not has_tickets: bad(heading[0], "co-dispatch heading requires 'Tickets:' instead of 'Ticket:'")
-                elif ticket_nums and {h1, h2} != set(ticket_nums): bad(heading[0], f"co-dispatch heading Tickets (#{h1}, #{h2}) must match 'Tickets:'")
-            elif has_tickets: bad(heading[0], "co-dispatch brief heading must list both Tickets (e.g. '#a+#b')")
-            elif single_issue and (sh := CODE_SINGLE_RE.match(heading[1])) and sh.group(1).lstrip("0") != single_issue.group(3).lstrip("0"):
-                bad(heading[0], f"heading Ticket #{sh.group(1)} must match 'Ticket:' Issue #{single_issue.group(3)}")
-        if has_tickets and "Base and Authorization" in seen_hdr and not has_joint: violations.append("missing: required item '- Joint Delivery:' in 'Base and Authorization:' for co-dispatch brief")
-        elif has_joint and not has_tickets: bad(ba_vals["Joint Delivery"][0], "'- Joint Delivery:' requires 'Tickets:' (co-dispatch brief)")
-        if has_joint:
-            jd_ln, jd_val, jd_cont = ba_vals["Joint Delivery"]
-            if (not jd_val and jd_cont) or (jd_val and not PLACEHOLDER_RE.search(jd_val)):
-                jdm = JOINT_DELIVERY_RE.fullmatch(jd_val.strip())
-                jd_nums = [int(jdm.group(1)), int(jdm.group(2))] if jdm else []
-                if not jdm or jd_nums[0] == jd_nums[1]: bad(jd_ln, "invalid '- Joint Delivery:' value (expected '#a, #b (authorized batch policy)')")
-                elif ticket_nums and set(jd_nums) != set(ticket_nums): bad(jd_ln, "'- Joint Delivery:' Ticket numbers must match 'Tickets:'")
-        if migration := ba_vals.get("Migration Authorization"):
-            if migration[1] != "allowed":
-                bad(migration[0], "invalid '- Migration Authorization:' value (expected 'allowed')")
-        if has_tickets or has_joint:
-            for lbl, src in (("Investigation Scope", scope), ("Test-infra Ticket", ba_vals), ("Migration Authorization", ba_vals), ("Visual Baseline", scope)):
-                if lbl in src: bad(src[lbl][0], f"'- {lbl}:' is incompatible with co-dispatch")
+        if heading is not None and h_var == "code" and single_issue and (sh := CODE_SINGLE_RE.match(heading[1])) and sh.group(1).lstrip("0") != single_issue.group(3).lstrip("0"):
+            bad(heading[0], f"heading Ticket #{sh.group(1)} must match 'Ticket:' Issue #{single_issue.group(3)}")
         if rm := models.get("Review Mode"):
             rm_ln, rm_val, rm_cont = rm
             if rm_val == "standard-dual" and "Review B" not in models: violations.append("missing: required item '- Review B:' in '## Subagent Models' for 'Review Mode: standard-dual'")

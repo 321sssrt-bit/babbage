@@ -22,36 +22,37 @@ before each Train launch, **(2)** after closeout/merge, **(3)** at the end of ev
 
 `<skill-dir>/scripts/handover-state.py` (`gen-<g>-<launch-id>.json`, `decisions.tsv`): `projectId` = thread metadata;
 `batchId` = Gen 1's verified `threadId`, unchanged across gens/retries (`--project-id`, `--batch-id`, `--generation`).
-1. **Append** active decisions, preferences absent from Project Ledger and temporary user
-   instructions ([Dispatch Concurrency](dispatch-reference.md#dispatch-concurrency) override) via
-   `handover-state.py append`, in `User Decisions` (never inline). Handle pre-seal stops/brakes/decisions.
+1. **Append** active user preferences/instructions (e.g.
+   [Dispatch Concurrency](dispatch-reference.md#dispatch-concurrency) overrides) and Tower engineering rulings
+   (pure-engineering `Supersede`, `Split-Ticket Overrule`, `R2 Closeout Fix`, isolated baseline failures) absent from
+   Project Ledger via `handover-state.py append` into `User Decisions` (never inline). Handle pre-seal stops/brakes.
 2. Run `unwatch_pull_request` and `delete_scheduled_task`. Keys: `Skill dir`, `Tower Runtime Mode`, `Routing Cooldowns`,
    `Pool Cursors`, `Project Ledger`, `Batch State`, `Authorized Ticket Scope`, `Target Base`, `Merged Batch Tickets`,
    `In-Flight Board`, `Active Direct Subagents`, `Pending Work`; board `Train`, `Wave`, `Runtime Mode`,
    `Report Delivery` (`Queue`/[`Pull Reports`](routing.md#cross-driver-tool-approval-limits)), `Ticket`, `Train Type`,
-   `Co-dispatch Overlap`, `Member Ticket State`, `Migration Authorization`, `Test Infrastructure Authorization`,
-   `Allowed Files`, `Isolated Resources`, `PR`, `Origin`, `Visual Workflow`, `Status` (incl. `Frozen Dirty`), `Run ID`,
-   `Code Ref`, `Job Handle`, `Resource Lock`, `Budget Remaining`, `Last Progress / Artifacts`, `Pending Review SHA`,
-   `Presented Visual SHA`, `PR Repair Batches Used`, `Clean Rebase Records`. `Pending Work` includes
+   `Test Infrastructure Authorization`, `Allowed Files`, `Isolated Resources`, `PR`,
+   `Origin`, `Visual Workflow`, `Status` (incl. `Frozen Dirty`), `Run ID`, `Code Ref`, `Job Handle`, `Resource Lock`,
+   `Budget Remaining`, `Last Progress / Artifacts`, `Pending Review SHA`, `Presented Visual SHA`,
+   `PR Repair Batches Used`, `Clean Rebase Records`. `Pending Work` includes
    [CI wait](pr-ops-branches-recovery.md#optional-ci-backoff), `next patrol time`, per-Train markers, `silent-since` &
-   no-progress counts, takeover note, unfinished Supersede or De-bundle steps
-   ([exceptions](pr-closeout-exceptions.md#supersede)), `501–1000` Co-dispatch notes,
-   [Seam Review](pr-ops-branches-recovery.md#integration-branches) state (cycles spent `0–2`, prior blocking IDs,
-   reviewed SHA and repair child Tickets, distinct from per-Train `PR Repair Batches Used`), visual sign-offs and
-   [launch](dispatch-reference.md#train-launch) / [amendments](roles/coder-exceptions.md#single-slot-brief-amendment).
-   Merge notices from all `t3_queue(action: "list")` pages. Keep post-seal resend/relay. Add the 3 scope flags above to
-   `handover-state.py write --input - --print-pointer --launch-id <id> --as-of <UTC>` as final state mutation.
-3. **Launch** with stdout or `handover-state.py render-pointer --snapshot <path>` (`≤ 30` lines / `≤ 2,500` chars,
-   drop counts if tight, oversized fields fail before launch without truncation). Use local
-   `t3_thread_launch` with `workspaceStrategy: {type: "root"}` and a stable `clientRequestId` (`<id>`) matching
-   `Launch Request ID` (`[A-Za-z0-9._-]{1,128}`, sanitized outgoing threadId + target gen, no `:`; `title` per
-   [Thread Titles](thread-titles.md), inherit model/mode) in a fresh thread; never substitute `t3_thread_transfer`
-   (`fork` or `merge_back`), which does not migrate resource locks, authorizations, PR watches, timers or uncollected
-   reports. Uncertain delivery retries with the exact same snapshot & `clientRequestId`. On confirmed failure (no
-   successor), stay on duty in-session for stops, brakes and late decisions, reevaluate waits
-   ([pr-ops](pr-ops.md#remote-ci-decisions), [monitoring](#5-bounded-train-monitoring)) and escalate (reuse snapshot
-   only if unchanged; never `write` a second `launchRequestId` or `append` to `decisions.tsv` for the sealed gen). On
-   success, present link, follow [Retire](#3-retire-the-outgoing-tower) and route later stops/decisions to `Gen g+1`.
+   no-progress counts, takeover note, unfinished [Supersede](pr-closeout-exceptions.md#supersede) steps (autonomous or
+   user-approved) & unreported rulings, [Seam Review](pr-ops-branches-recovery.md#integration-branches) state (`0–2`
+   cycles, prior blocking IDs, reviewed SHA, repair child Tickets; distinct from `PR Repair Batches Used`), visual
+   sign-offs and [launch](dispatch-reference.md#train-launch) /
+   [amendments](roles/coder-exceptions.md#single-slot-brief-amendment).
+   Merge all `t3_queue(action: "list")` pages; keep post-seal resend/relay. Run
+   `handover-state.py write --input - --print-pointer --launch-id <id> --as-of <UTC>` with the 3 scope flags last.
+3. **Launch** with stdout or `handover-state.py render-pointer --snapshot <path>` (`≤ 30` lines / `≤ 2,500` chars;
+   drop counts if tight; oversized fields fail without truncation). Use local `t3_thread_launch` with
+   `workspaceStrategy: {type: "root"}` and stable `clientRequestId` (`<id>`) matching `Launch Request ID`
+   (`[A-Za-z0-9._-]{1,128}`, sanitized outgoing threadId + target gen, no `:`; `title` per
+   [Thread Titles](thread-titles.md), inherit model/mode) in a fresh thread; never use `t3_thread_transfer`
+   (`fork`/`merge_back`), which drops locks, authorizations, watches, timers and uncollected reports. Uncertain delivery
+   retries with the same snapshot & `clientRequestId`. On confirmed failure (no successor), stay on duty in-session for
+   stops/brakes/decisions, reevaluate waits ([pr-ops](pr-ops.md#remote-ci-decisions),
+   [monitoring](#5-bounded-train-monitoring)) and escalate (reuse snapshot only if unchanged; never `write` a second
+   `launchRequestId` or `append` to `decisions.tsv` for the sealed gen). On success, present link,
+   [Retire](#3-retire-the-outgoing-tower) and route later stops/decisions to `Gen g+1`.
 
 ```
 [Tower Handover v2] Read <skill-dir>/SKILL.md and <skill-dir>/docs/handover.md, then take over as Tower.
@@ -71,12 +72,12 @@ Target Base: <default branch or Integration Branch>
 
 ## 3. Retire the Outgoing Tower
 
-After presenting the successor link, call `t3_thread_organize` with only `action: "unpin"`. Stop dispatching; reply with
-the successor link; leave late reports for claim/pull. Forward subagent results via `t3_thread_send` (`mode: "queue"`)
-as `[Tower Relay]` (stable relay ID; reuse ID/payload; `clientRequestId` = relay ID + dest). Once delivery succeeds,
-apply [Environment Cleanup](pr-closeout.md#environment-cleanup) to your subagent env. Call `t3_thread_organize` at turn
-end with only `action: "settle"` when no direct subagent is in flight, no result is waiting to be relayed and owned
-cleanup is complete; else stay unpinned. Tower retirement never archives the thread automatically.
+After presenting the successor link, call `t3_thread_organize` (`action: "unpin"` only). Stop dispatching, reply with
+the successor link and leave late reports for claim/pull. Forward subagent results via `t3_thread_send`
+(`mode: "queue"`) as `[Tower Relay]` (stable relay ID; reuse ID/payload; `clientRequestId` = relay ID + dest). Once
+delivered, apply [Environment Cleanup](pr-closeout.md#environment-cleanup) to your subagent env. Call
+`t3_thread_organize` (`action: "settle"` only) at turn end once no direct subagent is in flight, no relay is pending
+and owned cleanup is done; else stay unpinned. Tower retirement never auto-archives the thread.
 
 ## 4. Incoming Tower
 
@@ -96,12 +97,12 @@ In-Flight Board. Ignore legacy `Outgoing Tower`, `Outgoing Towers`, `Transferred
    `Pending Work` if `User Decisions` absent; accept `Car` (`Car`, `Car Type`, `Code Car`, `Visual Car` → `Code Train`/
    `Visual Workflow: yes`, `Read-only Car` → `Read-only Train`; infer `Code Car` `Visual Workflow`/hold), emit `Train`
    fields. Restore snapshot, [pools](routing.md#account-pools), independent `PR Repair Batches Used`, reservations &
-   amendments, `Clean Rebase Records`; apply `User Decisions` (including concurrency override) & Project Ledger (newer
-   wins). Restore running/`FROZEN_DIRTY` `Runner Train`s with `Resource Lock` ownership before dispatching any new Train
-   (keep `FROZEN_DIRTY` locks held and visible), `Co-dispatch Overlap`, `Member Ticket State`, `De-bundle` for any
-   transferred Co-dispatch Train. If `runtimeMode` equals `Tower Runtime Mode` & complete, keep `Report Delivery`
-   without opening `routing.md`; else [routing](routing.md#cross-driver-tool-approval-limits). Enforce
-   [brake](pr-ops.md#4-global-brake-and-stop) (`Stopped` first), manual release if missing, [takeover](pr-takeover.md).
+   amendments, `Clean Rebase Records`; apply `User Decisions` (concurrency overrides & Tower engineering rulings) &
+   Project Ledger (newer wins). Restore running/`FROZEN_DIRTY` `Runner Train`s with `Resource Lock` ownership before
+   new launches (keep `FROZEN_DIRTY` locks held and visible). If `runtimeMode` matches `Tower Runtime Mode` & complete,
+   keep `Report Delivery` without opening `routing.md`; else [routing](routing.md#cross-driver-tool-approval-limits).
+   Enforce [brake](pr-ops.md#4-global-brake-and-stop) (`Stopped` first), manual release if missing,
+   [takeover](pr-takeover.md).
 2. **Claim & pull.** After pinning and verifying identity, claim each in-flight `Queue` Train via `t3_thread_send` with
    `mode: "queue"` and a stable `clientRequestId` keyed to this Tower's verified thread ID, generation and the Train
    thread ID (reuse on uncertain delivery):

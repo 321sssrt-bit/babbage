@@ -35,8 +35,8 @@ Base and Authorization:
 - Required Reads: <specific pointers not covered by the Ticket, root docs or Allowed Files, or none>
 
 ## Gates
-- Iteration Check: <static checks and affected unit/E2E commands, or the Final Gate if commands are combined>
-- Final Gate: <client or full PR gate command selected under Dispatch>
+- Iteration Check: <static checks and affected fast unit commands, or the Final Gate if commands are combined>
+- Final Gate: <minimal sufficient targeted gate command, or full PR gate under Targeted Gate Selection>
 
 ## Isolated Resources
 - <port, temporary database or other non-overlapping resource, or none>
@@ -49,22 +49,12 @@ Base and Authorization:
 ```
 
 - **Header and `Base and Authorization:`.** Include the exact header keys above (never `Objective:` or
-  `Scan Base SHA:`). Single-Ticket Briefs use `Ticket: <full Issue URL>` with the same Ticket number as the heading.
-  For an authorized
-  [Controlled Co-dispatch](dispatch-reference.md#controlled-co-dispatch) Code Train (`N = 2`), replace the heading
-  with `# <Track prefix> #<n1>+#<n2> | <English joint summary>`, replace `Ticket:` with `Tickets:` carrying exactly
-  2 unique same-repo Issue URLs (inline comma-separated or two `- <full Issue URL>` lines; mutually exclusive with
-  `Ticket:`), and include `- Joint Delivery:` under `Base and Authorization:`. Add optional items under
+  `Scan Base SHA:`). `Ticket: <full Issue URL>` must match the Ticket number in the heading. Add optional items under
   `Base and Authorization:` only when applicable, and omit them otherwise:
   - `- PR-only brake: keep auto-merge off` — under `PR-only Brake`.
   - `- Test-infra Ticket: tests allowed` — for a user-designated test-infrastructure Ticket or a user-approved
     Integration Branch [batch integration test Ticket](tickets-reference.md#batch-integration-test-tickets) (keep
-    `Allowed Files:` scoped to tests; mutually exclusive with Co-dispatch).
-  - `- Migration Authorization: allowed` — only for a single Ticket explicitly authorized for a large migration
-    or refactor by its Ticket or Integration Branch decision. Omit otherwise. See [PR Budget](pr-budget.md).
-  - `- Joint Delivery: #<n1>, #<n2> (authorized batch policy)` — required when and only when `Tickets:` is used for an
-    authorized Co-dispatch Code Train; Ticket numbers must match `Tickets:`. Incompatible with `- Investigation Scope:`,
-    `- Test-infra Ticket:`, `- Migration Authorization:` and `- Visual Baseline:`.
+    `Allowed Files:` scoped to tests).
 - **`## Scope`.** Use these items only (each at most once):
   - `- Allowed Files:` vs `- Investigation Scope: <directory list>` — mutually exclusive; include exactly one. Use
     module/directory-level paths (or specific files) in `- Allowed Files:` as a concurrency collision lock; new files
@@ -94,7 +84,9 @@ Base and Authorization:
 - **`## Environment` (optional).** Omit when no preparation is needed. Otherwise include one
   `- Worktree Dependencies: <approved offline source and preparation method>` item, including cleanup per
   [Worktree Environment and Direct Gates](dispatch-reference.md#worktree-environment-and-direct-gates).
-- **`## Gates` and `## Isolated Resources`.** Include both `- Iteration Check:` and `- Final Gate:` under `## Gates`.
+- **`## Gates` and `## Isolated Resources`.** Include both `- Iteration Check:` and `- Final Gate:` under `## Gates`,
+  selecting the minimal sufficient targeted gate by impact area and reserving the full PR gate for the exceptions in
+  [Targeted Gate Selection](dispatch-reference.md#targeted-gate-selection) (including batch integration test Tickets).
   By default require `- Gate Runner:` under `## Subagent Models`. Only when the target root docs or Ticket explicitly
   declare `- Direct Final Gate: local-cache`, `- Direct Final Gate: loopback` or `- Direct Final Gate: docker`, copy
   that single line under `## Gates` and omit `- Gate Runner:`. The Code Train then runs the same Final Gate directly.
@@ -132,7 +124,7 @@ Objective: <two or three sentences>
 - <question 1>
 ```
 
-- Uses only the heading, four header keys and two sections above. Omit `Ticket:`, `Tickets:`, `Scan Base SHA:`,
+- Uses only the heading, four header keys and two sections above. Omit `Ticket:`, `Scan Base SHA:`,
   `Base and Authorization:`, `## Gates`, `## Isolated Resources` and `## Subagent Models`.
 - `## Scope` contains only `- Search Scope:` (never `Allowed Files:`, `Investigation Scope:`, `Exclusions:`,
   `Required Reads:`, `Capture Evidence:` or `Visual Baseline:`).
@@ -166,16 +158,17 @@ Base and Authorization:
 - <port, temporary database or other non-overlapping resource, or none>
 ```
 
-- Uses [Sweeper Execution](roles/sweeper-execute.md) against the default branch only. Omit `Ticket:`, `Tickets:`,
-  `Objective:`, `PR-only brake:`, `Test-infra Ticket:`, `Migration Authorization:`, `Joint Delivery:`,
+- Uses [Sweeper Execution](roles/sweeper-execute.md) against the default branch only. Omit `Ticket:`,
+  `Objective:`, `PR-only brake:`, `Test-infra Ticket:`,
   `Investigation Scope:`, `Search Scope:`, `Required Reads:`, `Capture Evidence:`, `Visual Baseline:`,
   `Iteration Check:` and `## Subagent Models`.
 - Under `- Allowed Files:`, list the final approved deletions after user selection, verification and refreshed
   exclusions as indented continuation items (with fenced blocks for original text where needed). Include each
   category, path, block line range, start/end markers, original text, and the independent verifier's actual model ID
   and reference counts.
-- Always include `- Exclusions:` (write `none` when empty), `- Final Gate:` (the full repository PR gate) and at
-  least one `- ` item under `## Isolated Resources` (`- none` when empty).
+- Always include `- Exclusions:` (write `none` when empty), `- Final Gate:` (the full repository PR gate exception
+  under [Targeted Gate Selection](dispatch-reference.md#targeted-gate-selection)) and at least one `- ` item under
+  `## Isolated Resources` (`- none` when empty).
 - Verify the resulting report under [Closeout Checks](pr-closeout.md#closeout-checks).
 
 ## Runner Train
@@ -198,7 +191,7 @@ Code Ref: <full 40/64-hex commit SHA or [image@]sha256:<64-hex> digest>
 - Pass Criteria: <measurable completion or health conditions>
 ```
 
-- Uses [Runner Train](roles/runner.md) with zero QA ceremony and no PR. Omit `Ticket:`, `Tickets:`, `Objective:`,
+- Uses [Runner Train](roles/runner.md) with zero QA ceremony and no PR. Omit `Ticket:`, `Objective:`,
   `Scan Base SHA:`, `Base and Authorization:`, `PR Base:`, `## Scope`, `## Gates`, `## Isolated Resources` and
   `## Subagent Models`.
 - `Code Ref:` must be an immutable full commit SHA (40- or 64-char hex) or `[image@]sha256:<64-hex>` digest. Resolve

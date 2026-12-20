@@ -134,9 +134,10 @@ Apply these guardrails in step 3 before mapping findings to proposals:
 1. **Same-driver cost.** Compare cost only within one driver and label it; across drivers compare only
    driver-neutral metrics such as calls, rounds, stops and waits. Read `itemCount` only together with character
    volume or truncation events.
-2. **Stratified samples.** Compare within the same Track and [PR Budget](pr-budget.md) `VERDICT`, preferring
-   paired dual reviews on the same SHA. One trace can establish a wasted call, but a routing or effort change
-   needs at least n = 5 comparable samples per compared model; below that, mark it uncertain.
+2. **Stratified samples.** Compare within the same Track and [PR Budget](pr-budget.md) `VERDICT` (keeping elastic size
+   bands decoupled from quality scores), preferring paired dual reviews on the same SHA. One trace can establish a
+   wasted call, but a routing or effort change needs at least n = 5 comparable samples per compared model; below that,
+   mark it uncertain.
 3. **No deletion for absence.** Never delete a rule only because no trigger was observed. Exempt safety,
    outbound, irreversible-action and ADR rules from deletion. Delete only rules that are observably harmful or
    already enforced by a mechanical check; consolidate duplicates into one source and move low-frequency rules

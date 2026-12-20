@@ -16,8 +16,8 @@ CELL_CLASS = {
 KINDS = {
     "candidates": (("table", "rows", None, ("wave", "track", "ticket", "change", "deps", "status")),),
     "board": (("fields", ("tower", "batch", "base", "routing")), ("table", "rows", None, ("wave", "track", "ticket", "change", "status", "review", "pending"))),
-    "closeout": (("boxes", "items", ("track", "ticket", "pr"), ("change", "overlap", "gate", "reviews", "takeover", "pending")),),
-    "visual": (("boxes", "items", ("title", "ticket", "spec"), ("changes", "ticket_changes", "issues")),),
+    "closeout": (("boxes", "items", ("track", "ticket", "pr"), ("change", "gate", "reviews", "takeover", "pending")),),
+    "visual": (("boxes", "items", ("title", "ticket", "spec"), ("changes", "issues")),),
     "cleanup": (("groups", "rows", ("id", "path", "range", "deleted", "evidence", "recommendation")),),
     "retro": (
         ("table", "execution", "h_execution", ("model", "effort", "samples", "first_pass", "rework", "stops", "role_fit")),
@@ -41,7 +41,6 @@ _LABEL_PAIRS = (
     ("fp", "False Positives & Misses", "误报与漏报"), ("h_bottlenecks", "Bottleneck Overview", "瓶颈总览"),
     ("severity", "Severity", "严重度"), ("layer", "Layer", "层级"), ("bottleneck", "Bottleneck", "瓶颈"),
     ("confidence", "Evidence & Confidence", "证据与置信度"), ("proposal", "Proposal & Verification", "提案与验证"),
-    ("co_dispatch", "Co-dispatch", "合车"), ("overlap", "Overlap Files", "重叠核心文件"), ("ticket_changes", "Per-Ticket Changes", "逐票改动点"),
 )
 LABELS = {"en": {k: e for k, e, _ in _LABEL_PAIRS}, "zh": {k: z for k, _, z in _LABEL_PAIRS}}
 CSS = (
@@ -63,7 +62,7 @@ CSS = (
     "td.nw .b{white-space:nowrap;border-radius:999px}\n"
     ".t-success{color:var(--success)}.t-warning{color:var(--warning)}.t-destructive{color:var(--destructive)}\n"
     ".t-info{color:var(--info)}.t-muted{color:var(--muted-foreground)}\n"
-    ".sub{margin-top:4px;font-size:12px}\n.tc>li+li{margin-top:4px}\n.note{border-left:3px solid var(--primary);padding:4px 12px}\n"
+    ".note{border-left:3px solid var(--primary);padding:4px 12px}\n"
     "@media (max-width:640px){\ntable,tbody,tr,td{display:block}\nthead{display:none}\n"
     "tr{padding:6px 0;border-bottom:1px solid var(--border)}\n"
     "td,td.nw,td.w{padding:2px 0;border:0;white-space:normal;min-width:0}\ntd.nw .b{white-space:normal;border-radius:var(--radius)}\n"
@@ -104,40 +103,12 @@ def obj_of(data: dict, key: str) -> dict:
 
 tiles = lambda pairs: (f'<div class="tiles">{b}</div>' if (b := "".join(f'<div class="tile"><b>{esc(k)}</b>{cell(v)}</div>' for k, v in pairs)) else "")
 
-def ticket_cell(obj: dict, lab) -> str | None:
-    has_one, has_many = obj.get("ticket") not in (None, "", []), obj.get("tickets") is not None
-    if has_one and has_many: raise CardError("specify either `ticket` or `tickets`, not both")
-    if has_many:
-        ts = obj["tickets"]
-        if not isinstance(ts, list) or len(ts) != 2: raise CardError("`tickets` must be a list of exactly 2 distinct Tickets")
-        norms = [plain(t).strip().lower() for t in ts]
-        if any(not n for n in norms) or len(set(norms)) != 2: raise CardError("`tickets` must contain 2 distinct non-empty Tickets")
-        return f'<span class="b t-info">{esc(lab("co_dispatch"))}</span> {" + ".join(cell(t) for t in ts)}'
-    return cell(obj["ticket"]) if has_one else None
-
-def ticket_changes_cell(val: object) -> str:
-    if isinstance(val, dict):
-        if not val or not all(isinstance(k, str) and k.strip() for k in val): raise CardError("`ticket_changes` keys must be non-empty strings")
-        entries = list(val.items())
-    elif isinstance(val, list):
-        if not val or not all(isinstance(x, dict) and x.get("ticket") not in (None, "") for x in val):
-            raise CardError("`ticket_changes` list items must be objects with non-empty `ticket`")
-        entries = [(x["ticket"], x.get("changes")) for x in val]
-    else:
-        raise CardError("`ticket_changes` must be a non-empty list or object")
-    return f'<ul class="tc">{"".join(f"""<li><span class="b t-info">{esc(plain(t))}</span> {cell(ch)}</li>""" for t, ch in entries)}</ul>'
-
 def table(rows: list[dict], cols: tuple[str, ...], lab, detail: str | None = None) -> str:
     if not rows: return ""
     if "severity" in cols: rows = sorted(rows, key=lambda r: SEVERITY_RANK.get(plain(r.get("severity")).strip().lower(), 9))
     out = []
     for r in rows:
-        tds = []
-        for c in cols:
-            val = (ticket_cell(r, lab) or cell(None)) if c == "ticket" else cell(r.get(c))
-            if c == "change" and r.get("overlap") not in (None, "", []):
-                val += f'<div class="sub"><div class="t-muted">{esc(lab("overlap"))}</div><div class="mono">{cell(r["overlap"])}</div></div>'
-            tds.append(f'<td class="{CELL_CLASS.get(c, "")}" data-label="{esc(lab(c))}">{val}</td>')
+        tds = [f'<td class="{CELL_CLASS.get(c, "")}" data-label="{esc(lab(c))}">{cell(r.get(c))}</td>' for c in cols]
         out.append(f"<tr>{''.join(tds)}</tr>")
         if detail and r.get(detail) not in (None, ""):
             out.append(f'<tr><td colspan="{len(cols)}"><pre>{esc(plain(r[detail]))}</pre></td></tr>')
@@ -145,18 +116,9 @@ def table(rows: list[dict], cols: tuple[str, ...], lab, detail: str | None = Non
     return f'<div class="tw"><table><thead><tr>{head}</tr></thead><tbody>{"".join(out)}</tbody></table></div>'
 
 def box(it: dict, head: tuple[str, ...], keys: tuple[str, ...], lab) -> str:
-    h_parts = []
-    for k in head:
-        if k == "ticket":
-            if (tk := ticket_cell(it, lab)) is not None: h_parts.append(tk)
-        elif it.get(k) not in (None, ""): h_parts.append(cell(it[k]))
+    h_parts = [cell(it[k]) for k in head if it.get(k) not in (None, "")]
     img = f'<img src="{esc(plain(it["image"]))}" alt="{esc(plain(it.get("title", "")))}">' if it.get("image") else ""
-    mono = ' class="mono"'
-    kv = "".join(
-        f'<dt>{esc(lab(k))}</dt><dd{mono if k == "overlap" else ""}>'
-        f'{ticket_changes_cell(it[k]) if k == "ticket_changes" else cell(it[k])}</dd>'
-        for k in keys if k in it
-    )
+    kv = "".join(f'<dt>{esc(lab(k))}</dt><dd>{cell(it[k])}</dd>' for k in keys if k in it)
     return f'<section class="box"><h3>{" · ".join(h_parts)}</h3>{img}{f"<dl>{kv}</dl>" if kv else ""}</section>'
 
 def render(data: object) -> str:

@@ -7,8 +7,8 @@ needed after full-width `】`).
 
 | Launch action | `title` |
 | --- | --- |
-| Tower dispatches a Code Train | `<Track prefix> #<n> <Ticket title>` (single) or `<Track prefix> #<n1>+#<n2> <Joint summary>` (Co-dispatch), such as `[Backend] #70 <Ticket title>` or `【后端】#70+#71 <Joint summary>` |
-| In-Train subagent: Review, Viewer or Gate Runner | `<Role> · <Track prefix> #<n>` (or `#<n1>+#<n2>` for Co-dispatch), such as `Review A R2 · [Visual] #96` or `Gate Runner · 【后端】#70` |
+| Tower dispatches a Code Train | `<Track prefix> #<n> <Ticket title>`, such as `[Backend] #70 <Ticket title>` or `【后端】#70 <Ticket title>` |
+| In-Train subagent: Review, Viewer or Gate Runner | `<Role> · <Track prefix> #<n>`, such as `Review A R2 · [Visual] #96` or `Gate Runner · 【后端】#70` |
 | Read-only Train or Explorer | `Explorer · <topic>` |
 | Sweeper scan subagent, Sweeper Verifier or ticketless Sweeper execution Train | `Sweep Scan · <shard>`, `Sweep Verify · <scope>` or `Sweep · <scope>` |
 | Tower dispatches a Runner Train | `Run · <run-id>` |

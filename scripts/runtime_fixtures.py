@@ -50,7 +50,7 @@ def _code_brief(
 
 def handover_state() -> dict:
     board_item = {
-        "Train": "train-1", "Wave": 1, "Runtime Mode": "auto", "Report Delivery": "Queue", "Ticket": "#10+#11", "Co-dispatch Overlap": "src/core.py", "Member Ticket State": {"#10": "coding", "#11": "coding"},
+        "Train": "train-1", "Wave": 1, "Runtime Mode": "auto", "Report Delivery": "Queue", "Ticket": "#10",
         "Allowed Files": ["src/core.py"], "PR": "https://example.com/pr/1", "Origin": "Dispatched", "Train Type": "Code Train", "Visual Workflow": "yes", "Status": "Watching", "PR Repair Batches Used": 1,
         "Resource Lock": "gpu-0:train-1", "Clean Rebase Records": [{"old_base": "a"*40, "old_head": "b"*40, "new_base": "c"*40, "new_head": "d"*40, "gate_result": "pass"}],
     }

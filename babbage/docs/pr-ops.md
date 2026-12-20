@@ -28,9 +28,8 @@
 
 ### Ticket Links
 
-Put each member Ticket on its own line: `Closes #<n>` (default branch) or `Refs #<n>` (Integration Branch). Write one
-line per single-Ticket PR, or one per member Ticket (`2` unique lines) for Co-dispatch. Never use other closing
-keywords (`close`/`fix`/`resolve`); cite other Issues as plain `#<m>`. Tower verifies under
+Put the Ticket on its own line: `Closes #<n>` (default branch) or `Refs #<n>` (Integration Branch). Never use other
+closing keywords (`close`/`fix`/`resolve`); cite other Issues as plain `#<m>`. Tower verifies under
 [Closeout Checks](pr-closeout.md#closeout-checks).
 
 ## 2. Base and Integration Branches

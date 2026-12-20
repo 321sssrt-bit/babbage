@@ -24,7 +24,7 @@ BOARD_ENUMS = {
 ENVELOPE_KEYS = frozenset("schema projectId batchId generation launchRequestId as_of ledger_event_count ledger_bytes ledger_sha256 sha256".split())
 HANDOVER_KEYS = frozenset({"Skill dir", "Tower Runtime Mode", "Routing Cooldowns", "Pool Cursors", "Project Ledger", "User Decisions", "Batch State", "Authorized Ticket Scope", "Target Base", "Merged Batch Tickets", "In-Flight Board", "Active Direct Subagents", "Pending Work"})
 BOARD_REQ = frozenset({"Train", "Wave", "Runtime Mode", "Report Delivery", "Ticket", "Allowed Files", "PR", "Origin", "Train Type", "Visual Workflow", "Status", "PR Repair Batches Used"})
-BOARD_KEYS = BOARD_REQ | frozenset({"Co-dispatch Overlap", "Member Ticket State", "Test Infrastructure Authorization", "Migration Authorization", "Isolated Resources", "Run ID", "Code Ref", "Job Handle", "Resource Lock", "Budget Remaining", "Last Progress / Artifacts", "Pending Review SHA", "Presented Visual SHA", "Clean Rebase Records"})
+BOARD_KEYS = BOARD_REQ | frozenset({"Test Infrastructure Authorization", "Isolated Resources", "Run ID", "Code Ref", "Job Handle", "Resource Lock", "Budget Remaining", "Last Progress / Artifacts", "Pending Review SHA", "Presented Visual SHA", "Clean Rebase Records"})
 REBASE_KEYS = ("old_base", "old_head", "new_base", "new_head", "gate_result")
 POINTER_COUNTS = (("In-Flight Trains", "In-Flight Board"), ("Active Decisions", "User Decisions"), ("Active Direct Subagents", "Active Direct Subagents"), ("Merged Batch Tickets", "Merged Batch Tickets"))
 POINTER_MAX_LINES, POINTER_MAX_CHARS = 30, 2500
@@ -121,25 +121,7 @@ def validate_board_item(item: object, idx: int) -> None:
     if item["Train Type"] == "Runner Train" and item["Status"] in ("Running", "Frozen Dirty"):
         require(is_present(item.get("Resource Lock")), f"Board[{idx}] Runner Train requires Resource Lock")
     tkt = item["Ticket"]
-    if isinstance(tkt, list):
-        members = [x.strip() for x in tkt if isinstance(x, str) and x.strip()]
-        require(len(tkt) == 2 and len(members) == 2, f"Board[{idx}].Ticket list invalid")
-    else:
-        require(isinstance(tkt, str) and bool(tkt.strip()), f"Board[{idx}].Ticket invalid")
-        members = [p.strip() for p in re.sub(r"\s*\([^)]*\)\s*$", "", tkt).split("+") if p.strip()] if "+" in tkt else []
-    migration = item.get("Migration Authorization")
-    if migration not in (None, "none"):
-        require(is_present(tkt) and not members and item["Train Type"] == "Code Train" and migration == "allowed",
-                f"Board[{idx}] Migration Authorization requires a single Code Train Ticket and 'allowed'")
-    if members:
-        ov, mts = item.get("Co-dispatch Overlap"), item.get("Member Ticket State")
-        require(len(members) == 2 and members[0] != members[1] and (is_present(ov) or (isinstance(ov, list) and any(is_present(x) for x in ov))), f"Board[{idx}] Co-dispatch")
-        if isinstance(mts, dict): ok_mts = all(m in mts and is_present(mts[m]) for m in members)
-        elif isinstance(mts, str):
-            hits = [re.search(rf"(?<!\w){re.escape(m)}(?!\w)\s*(?:->|=>|[:=\-])\s*([^\s,;+]+)", mts) for m in members]
-            ok_mts = all(h and is_present(h.group(1)) and h.group(1) not in members and bool(re.search(r"\w", h.group(1))) for h in hits)
-        else: ok_mts = False
-        require(ok_mts, f"Board[{idx}] Member Ticket State must cover both Co-dispatch tickets")
+    require(isinstance(tkt, str) and bool(tkt.strip()), f"Board[{idx}].Ticket invalid")
     af = item["Allowed Files"]
     require(((isinstance(af, str) and bool(af.strip())) or (isinstance(af, list) and bool(af) and all(isinstance(x, str) and x.strip() for x in af)))
             and (item["PR"] is None or isinstance(item["PR"], str)), f"Board[{idx}] Allowed Files/PR invalid")
@@ -330,9 +312,6 @@ def cmd_write(args: argparse.Namespace) -> None:
             require(all(sg < gen for sg, _, _ in snaps), f"cannot write generation {gen} after newer snapshot")
             for i, ticket in enumerate(payload["Merged Batch Tickets"]):
                 check_ticket(ticket, f"Merged Batch Tickets[{i}]")
-            for i, item in enumerate(payload["In-Flight Board"]):
-                if item.get("Migration Authorization") == "allowed":
-                    check_ticket(item["Ticket"], f"Board[{i}].Ticket with Migration Authorization")
             verify_prior_ledger(snaps, gen, ledger, rows, ledger_raw)
             require(all(r["generation"] <= gen for r in rows), f"ledger already contains generation > {gen}")
             snap, data_bytes = serialize_snapshot(payload, pid, bid, gen, lid, args.as_of, as_of_dt, rows, ledger_raw)

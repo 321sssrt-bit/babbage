@@ -43,10 +43,11 @@ repository override. When omitted, inherit the effective `Code: Backend` slot. A
 ### Required Slots and Table Health
 
 - **Table health.** Summarize defects across the local table and applicable override, marking unchecked availability
-  as unverified. Report missing built-in rows, malformed or conflicting rows and unavailable routes found in the
-  cached capabilities. Stop routing for the affected scope if shared configuration cannot be resolved, such as a
-  missing or unreadable local table, an invalid review-mode header needed by a Code Train or an override error that
-  cannot be attributed to a slot. Ask the user to run `/babbage-setup` (`$babbage-setup` in Codex).
+  as unverified. Report missing built-in rows, malformed or conflicting rows, unavailable routes and
+  [option validation](#model-option-validation) defects found in the cached capabilities. Stop routing for the affected
+  scope if shared configuration cannot be resolved, such as a missing or unreadable local table, an invalid
+  review-mode header needed by a Code Train or an override error that cannot be attributed to a slot. Ask the user to
+  run `/babbage-setup` (`$babbage-setup` in Codex).
 - **Required slots.** For each candidate, resolve its Train slot and the subagent slots required by its Brief and
   effective review mode, including visual roles when applicable. For a direct dispatch, resolve the assigned role.
   Code Trains require Gate Runner unless
@@ -73,10 +74,12 @@ Reserve `t3_environment_links`, other machines and `scratch` for work outside th
    or model, or after a dispatch error (within host limits). Search by short name only if `omittedModels > 0` hides the
    target.
 2. For a configured pool or multiple matches from a repository override or temporary model request, use
-   [Account Pools](#account-pools). Report unavailable routes and effort conflicts under
+   [Account Pools](#account-pools). Report unavailable routes, effort conflicts and
+   [option validation](#model-option-validation) defects under
    [Required Slots and Table Health](#required-slots-and-table-health).
 3. Set `instanceId`, `model` and `options` explicitly in the top-level Train's `modelSelection`. Set
-   `providerInstanceId`, `model` and `options` explicitly in the subagent's `target`. Use exact model IDs.
+   `providerInstanceId`, `model` and `options` explicitly in the subagent's `target`. Use exact model IDs and only
+   options validated under [Model Option Validation](#model-option-validation).
 
 ### Cross-driver Tool Approval Limits
 
@@ -175,8 +178,27 @@ Report duplicates, malformed rows, missing built-in slots and unknown slots unde
 - First filter the model's supported effort levels to the row's inclusive `[floor, ceiling]` interval. An omitted
   bound leaves that end of the ladder unrestricted. Choose the eligible level closest to the target on the ladder,
   preferring the lower level on a tie. A route with no supported level in the interval is unavailable.
-  Map the resulting effort to the instance's option key, such as `reasoningEffort`, `effort`, `thought_level` or
-  `thinking`. Merge it with the Extra Options JSON and include the final `options` in the Dispatch Brief.
+  Map the resulting effort to the model's declared effort option key, validate it and `Extra Options` under
+  [Model Option Validation](#model-option-validation), then merge the validated options into the Dispatch Brief.
+
+### Model Option Validation
+
+Keep the effort-mapped option key (derived from `Effort`, such as `reasoningEffort`, `effort`, `thought_level` or
+`thinking`) distinct from the row's handwritten `Extra Options` JSON object. Whenever `orchestrator_capabilities` is
+checked, validate each active slot row's effort-mapped option and `Extra Options` separately against that exact
+model's declared `options` list (an omitted or empty `options` list declares no supported options):
+
+- **Effort-mapped option.** When `Effort` is not `none`, verify that the model declares a matching effort option key
+  and accepts the resolved effort value.
+- **Handwritten `Extra Options`.** Require a valid JSON object (`{}` when empty). Every key must appear in the model's
+  declared `options` list, every value must match that option's declared allowed values or type, and no key may
+  duplicate or conflict with the model's effort-mapped option key (manage effort exclusively in `Effort`, using `none`
+  to leave effort unset).
+- **Defect handling and no pass-through.** Record any undeclared option key, invalid value, malformed `Extra Options`
+  JSON or effort-key conflict as a slot configuration defect in
+  [Required Slots and Table Health](#required-slots-and-table-health) and treat that row as unavailable for dispatch.
+  Never pass unsupported, invalid or conflicting options through to `modelSelection.options`, subagent `target.options`
+  or the Dispatch Brief.
 
 ## 4. Model Family Diversity and Review Fallback
 
